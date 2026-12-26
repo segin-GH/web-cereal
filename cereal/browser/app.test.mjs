@@ -282,6 +282,27 @@ test("charts of one port share their times, and come and go", async () => {
   await talk(10);
   await chart(1).getByText("temp").waitFor();
 
+  // The picker opens in the same place from every button, and stays there as it grows.
+  const place = async (name) => {
+    await name.click();
+    const { x, y, width } = await picker.boundingBox();
+    await line.fill("heap: free=1 bytes");
+    await picker.getByRole("button", { name: "free 1" }).click();
+    await picker.getByRole("button", { name: /^Add/ }).waitFor();
+    const grown = await picker.boundingBox();
+    assert.deepEqual([grown.x, grown.y, grown.width], [x, y, width], "the picker moved");
+    await shot(`picker-modal-${page.viewportSize().width}`);
+    await picker.getByRole("button", { name: "Close" }).click();
+    await until(async () => (await picker.count()) === 0, "the picker stayed open");
+    return [x, y, width];
+  };
+  assert.deepEqual(await place(button(0, "Add values")), await place(button(0, "New chart")));
+  await page.setViewportSize({ width: 400, height: 500 });
+  await place(button(0, "New chart"));
+  const small = await page.evaluate(() => document.documentElement.scrollWidth);
+  assert.ok(small <= 400, "the page scrolls sideways");
+  await page.setViewportSize({ width: 1280, height: 760 });
+
   // Values that are plotted by themselves stay when others are added.
   await add(chart(1).getByRole("button", { name: "Add values" }), "heap: free=1 bytes", "free 1");
   await chart(2).getByText("free").waitFor();

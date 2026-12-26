@@ -1,8 +1,8 @@
 import { PlusIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import type { SerialLog } from "@/serial/log";
 import { MAX_SERIES, PlotData } from "@/serial/plot";
@@ -38,14 +38,15 @@ export function ValuePicker({ label, onChoose, onAppend, ...props }: Props) {
     setOpen(false);
   };
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button variant="outline" size="sm" />}>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger render={<Button variant="outline" size="sm" />}>
         <PlusIcon /> {label}
-      </PopoverTrigger>
-      <PopoverContent align="end" aria-label={label} className="w-[30rem] max-w-[calc(100vw-1rem)] p-3">
+      </DialogTrigger>
+      <DialogContent>
+        <DialogTitle>{label}</DialogTitle>
         <PickerForm {...props} onChoose={close(onChoose)} onAppend={close(onAppend)} />
-      </PopoverContent>
-    </Popover>
+      </DialogContent>
+    </Dialog>
   );
 }
 
