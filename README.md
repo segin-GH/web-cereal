@@ -28,7 +28,15 @@ Use the split buttons in a pane to open up to 8 panes. Each pane shows its own p
 
 ### Plotter
 
-The plotter draws lines that contain only values, with or without an ESP-IDF log prefix:
+Press **Add values** and paste a log line, or choose a recent one. Click the numbers to plot, such as `8bit` and `exec` here:
+
+```text
+before q32 init heap: 8bit=305132 bytes, 32bit=382128 bytes, exec=204620 bytes
+```
+
+The chart then follows that message, or any line with the same labels. Values are drawn over time, or against another number of the same line as dots. A chart holds up to 8 values and the newest 5000 samples, and your choice is remembered for each kind of device. Drag across the chart to zoom in, double-click to zoom out, and click a name to hide its line.
+
+Until you add values, the plotter draws lines that contain only values, with or without an ESP-IDF log prefix:
 
 ```text
 temp:21.5 humidity:40

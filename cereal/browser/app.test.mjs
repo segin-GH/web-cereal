@@ -159,8 +159,8 @@ test("two ports side by side, and a plotter next to its terminal", async () => {
   await shot("scrollbar");
   await page.mouse.up();
   assert.deepEqual(await pane(2).locator("li span:nth-child(2)").allInnerTexts(), ["x", "y", "z"]);
-  await pane(2).locator("canvas").hover();
-  await pane(2).getByText("samples ago").waitFor();
+  await pane(2).locator(".u-over").hover();
+  await pane(2).getByText(/^\d\d:\d\d:\d\d\.\d{3}$/).waitFor();
 
   // The terminal and the plotter share port 0, so closing one keeps it open.
   await button(0, "Close pane").click();
@@ -168,6 +168,87 @@ test("two ports side by side, and a plotter next to its terminal", async () => {
   await button(1, "Close pane and port").click();
   await until(() => page.evaluate(() => window.fake.ports[0].readable === null), "port left open");
   await shows(0, "imu");
+  assert.deepEqual(problems, []);
+});
+
+test("values picked from a pasted line are plotted and remembered", async () => {
+  const heap = (n) => `I (${n}) app: before q32 init heap: 8bit=${305_132 - n} bytes, 32bit=${382_128 - n} bytes, exec=204620 bytes\r\n`;
+  const legend = () => pane(0).getByRole("list", { name: "Values" }).locator("li").allInnerTexts()
+    .then((all) => all.map((one) => one.replace(/\s+/g, " ").trim()));
+  const legendIs = (expected) =>
+    until(async () => (await legend()).join() === expected.join(), `the legend is not ${expected}`);
+  const add = () => button(0, "Add values").click();
+  const line = page.getByRole("textbox", { name: "Paste a log line" });
+  const picker = page.getByRole("dialog", { name: "Add values" });
+
+  await open(0, 0);
+  await say(0, `I (1) boot: ready\r\n${heap(0)}`);
+  await pane(0).getByRole("tab", { name: "Plotter" }).click();
+  await pane(0).getByText("Press Add values").waitFor();
+  await shot("plot-empty");
+
+  await add();
+  await picker.getByRole("button", { name: /before q32/ }).waitFor();
+  await shot("picker-recent");
+  await line.fill(`[09:05:07.042] ${heap(5).trim()}`);
+  await picker.getByRole("button", { name: "8bit 305127" }).click();
+  await picker.getByRole("button", { name: "exec 204620" }).click();
+  await picker.getByText("1 match so far, latest 305132").waitFor();
+  await picker.getByRole("textbox", { name: "Name of exec" }).fill("executable");
+  await shot("picker");
+  await picker.getByRole("button", { name: "Add", exact: true }).click();
+  await legendIs(["8bit 305132", "executable 204620"]);
+  for (let n = 1; n < 30; n++) {
+    await say(0, heap(n * n * 20));
+    await page.waitForTimeout(30);
+  }
+  await legendIs(["8bit 288312", "executable 204620"]);
+  await shot("plot-heap");
+
+  // Dragging zooms in, and new values do not move the view.
+  const box = await pane(0).locator(".u-over").boundingBox();
+  await page.mouse.move(box.x + 200, box.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 500, box.y + 100, { steps: 4 });
+  await page.mouse.up();
+  await button(0, "Reset zoom").waitFor();
+  await say(0, heap(0));
+  await page.waitForTimeout(200);
+  await shot("plot-zoom");
+  await button(0, "Reset zoom").click();
+  await until(async () => (await button(0, "Reset zoom").count()) === 0, "the zoom stayed");
+
+  await button(0, "Show executable").click();
+  assert.equal(await button(0, "Show executable").getAttribute("aria-pressed"), "false");
+  await shot("plot-hidden");
+  await button(0, "Remove executable").click();
+  await legendIs(["8bit 305132"]);
+
+  // The other view and a new visit bring the same values back.
+  await pane(0).getByRole("tab", { name: "Terminal" }).click();
+  await pane(0).getByRole("tab", { name: "Plotter" }).click();
+  await legendIs(["8bit 305132"]);
+  await page.reload();
+  await open(0, 0);
+  await pane(0).getByRole("tab", { name: "Plotter" }).click();
+  await pane(0).getByText("No values yet").waitFor();
+  await say(0, heap(2));
+  await legendIs(["8bit 305130"]);
+  await shot("plot-one");
+
+  // A value for the x axis cannot share a chart with the time.
+  await add();
+  await line.fill("sweep v=1.5 i=20");
+  await picker.getByRole("button", { name: "i 20" }).click();
+  await picker.getByRole("combobox", { name: "X axis" }).click();
+  await page.getByRole("option", { name: "v (1.5)" }).click();
+  await picker.getByText("Any line with v= and i=").or(picker.getByText("Any line with i= and v=")).click();
+  await picker.getByText("No matches yet").waitFor();
+  await shot("picker-xy");
+  await picker.getByRole("button", { name: "Replace" }).click();
+  for (let n = 0; n < 40; n++) await say(0, `sweep v=${((n * 7) % 40) / 10} i=${((n * 7) % 40) ** 2}\r\n`);
+  await legendIs(["i 1089"]);
+  await shot("plot-xy");
   assert.deepEqual(problems, []);
 });
 

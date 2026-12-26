@@ -1,20 +1,21 @@
-import { describe, expect, it } from "vitest";
-import { axisTicks, formatValue } from "./plot-renderer";
+import { expect, it } from "vitest";
+import { formatTicks, formatValue, withRoom } from "./plot-renderer";
 
-describe("axisTicks", () => {
-  it.each([
-    [0, 1, [0, 0.5, 1]],
-    [-0.4, 0.9, [-0.5, 0, 0.5, 1]],
-    [5, 5, [4.5, 5, 5.5]],
-  ])("covers %d to %d", (min, max, expected) => {
-    const ticks = axisTicks(min, max);
-    expect(ticks[0]).toBeLessThanOrEqual(min);
-    expect(ticks.at(-1)!).toBeGreaterThanOrEqual(max);
-    expect(ticks).toEqual(expected);
-  });
+it("formats values without float noise or lost digits", () => {
+  expect(formatValue(0.1 + 0.2)).toBe("0.3");
+  expect(formatValue(305132)).toBe("305132");
+  expect(formatValue(123456789)).toBe("123456789");
+  expect(formatValue(null)).toBe("-");
 });
 
-it("formats values without float noise", () => {
-  expect(formatValue(0.1 + 0.2)).toBe("0.3");
-  expect(formatValue(NaN)).toBe("-");
+it("labels times as precisely as their distance needs", () => {
+  const time = new Date(2024, 0, 1, 9, 5, 7, 42).getTime();
+  expect(formatTicks([time], 100)).toEqual(["09:05:07.042"]);
+  expect(formatTicks([time], 5000)).toEqual(["09:05:07"]);
+  expect(formatTicks([time], 300_000)).toEqual(["09:05"]);
+});
+
+it("makes room around a single value", () => {
+  expect(withRoom(5, 5, 1)).toEqual([4, 6]);
+  expect(withRoom(1, 2, 1)).toEqual([1, 2]);
 });

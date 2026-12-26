@@ -22,7 +22,8 @@
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "shadcn": "^4.24.1"
+    "shadcn": "^4.24.1",
+    "uplot": "^1.6.32"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
