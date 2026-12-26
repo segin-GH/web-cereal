@@ -44,7 +44,7 @@ temp:21.5 humidity:40
 I (812) imu: x:0.12 y:-0.30 z:0.98
 ```
 
-To learn the plotter with a real board, follow the lessons in the [ESP32 plotter demo](examples/esp32-plotter-demo/README.md).
+To learn the plotter with a real board, follow the lessons in the [ESP32 plotter demo](examples/esp32-plotter-demo/README.md). The [fast demo](examples/esp32-fast-demo/README.md) then shows signals with hundreds of values per second.
 
 ### Development
 

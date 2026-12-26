@@ -80,3 +80,5 @@ Choose the `radio: signal is -67 dBm` line. Nothing like `rssi=` stands before t
 | `ESP_LOGI(TAG, "motor speed=%d rpm", ...)` | Add it once, then it is remembered for that kind of board |
 
 Give each value a label with `=` or `:`, and end each line with a line break. `ESP_LOGI` adds the line break itself. Values that you want to plot against each other belong in one line.
+
+Next, try the [fast demo](../esp32-fast-demo/README.md), with hundreds of values per second.
