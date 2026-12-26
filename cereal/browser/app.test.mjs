@@ -1,0 +1,379 @@
+import assert from "node:assert/strict";
+import { after, before, beforeEach, test } from "node:test";
+import { launch } from "./launch.mjs";
+
+const SHOTS = process.env.SCREENSHOTS;
+let app;
+let page;
+let problems;
+
+before(async () => {
+  app = await launch();
+});
+after(() => app?.close());
+
+beforeEach(async () => {
+  await page?.close();
+  page = await app.context.newPage();
+  page.setDefaultTimeout(5000);
+  problems = [];
+  page.on("console", (m) => ["error", "warning"].includes(m.type()) && problems.push(m.text()));
+  page.on("pageerror", (error) => problems.push(String(error)));
+  await page.goto(app.url);
+});
+
+const pane = (n) => page.locator("section").nth(n);
+const button = (n, name) => pane(n).getByRole("button", { name, exact: true });
+const say = (port, text) => page.evaluate(([p, t]) => window.fake.ports[p].say(t), [port, text]);
+const sent = (port) => page.evaluate((p) => window.fake.ports[p].sent, port);
+const shot = (name) => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png` });
+
+async function screen(n) {
+  return (await pane(n).locator(".xterm-rows").innerText()).replace(/\u00a0/g, " ");
+}
+async function until(check, message) {
+  for (let i = 0; i < 50; i++) {
+    if (await check()) return;
+    await page.waitForTimeout(50);
+  }
+  assert.fail(message);
+}
+/** Flips a switch in the Display menu of a pane. */
+async function display(n, name) {
+  await button(n, "Settings").click();
+  await page.getByRole("switch", { name }).click();
+  await page.keyboard.press("Escape");
+}
+const shows = (n, text) => until(async () => (await screen(n)).includes(text), `pane ${n} lacks "${text}"`);
+
+async function open(n, port) {
+  await page.evaluate((p) => {
+    while (window.fake.ports.length <= p) window.fake.add();
+    window.fake.pick(p);
+  }, port);
+  await pane(n).getByRole("button", { name: /Choose (another )?port/ }).click();
+  await pane(n).getByText("Connected", { exact: true }).waitFor();
+}
+
+test("one terminal: receive, send, type and change the view", async () => {
+  await open(0, 0);
+  await say(0, "ESP-ROM:esp32s3\r\nI (312) cpu: start\r\nE (418) sd: none\r\n");
+  await shows(0, "sd: none");
+  const command = pane(0).getByRole("textbox", { name: "Command" });
+  await command.fill("version");
+  await button(0, "Send").click();
+  await shows(0, "> version");
+  await shows(0, "cereal-sensor v0.3.1");
+  await command.press("ArrowUp");
+  assert.equal(await command.inputValue(), "version");
+
+  await pane(0).locator(".xterm").click();
+  await page.keyboard.type("ls");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+c");
+  await until(async () => (await sent(0)).length === 5, "typed keys were not sent");
+  assert.deepEqual(await sent(0), ["version\r\n", "l", "s", "\r\n", "\x03"]);
+
+  // The terminal answers a device query once, and never again on a redraw.
+  await say(0, "\x1b[c");
+  await until(async () => (await sent(0)).length === 6, "the query got no answer");
+  await display(0, "Timestamps");
+  await until(async () => /\[\d\d:\d\d:\d\d\.\d{3}\] ESP-ROM/.test(await screen(0)), "no timestamps");
+  assert.equal((await sent(0)).length, 6);
+  await display(0, "Timestamps");
+
+  await button(0, "Settings").click();
+  await page.waitForTimeout(200);
+  await shot("settings");
+  await page.keyboard.press("Escape");
+  await button(0, "Pause").click();
+  await say(0, "while paused\r\n");
+  await page.waitForTimeout(150);
+  assert.ok(!(await screen(0)).includes("while paused"));
+  await button(0, "Resume").click();
+  await shows(0, "while paused");
+  assert.deepEqual(problems, []);
+});
+
+test("port settings, reset, unplugging, saving and closing", async () => {
+  await open(0, 0);
+  await pane(0).getByLabel("Baud rate").click();
+  await page.getByRole("option", { name: "9600", exact: true }).click();
+  assert.equal(await pane(0).getByLabel("Baud rate").innerText(), "9600");
+  await until(() => page.evaluate(() => window.fake.ports[0].opens.at(-1).baudRate === 9600), "not reopened");
+  await pane(0).getByText("Connected", { exact: true }).waitFor();
+  await button(0, "Reset board").click();
+  await until(() => page.evaluate(() => window.fake.ports[0].signals.length === 2), "no reset");
+  await page.evaluate(() => window.fake.ports[0].unplug());
+  await pane(0).getByText("reconnects by itself").waitFor();
+  await page.evaluate(() => window.fake.replug(0));
+  await pane(0).getByText("Connected", { exact: true }).waitFor();
+  await say(0, "back again\r\n");
+  await shows(0, "back again");
+  await button(0, "Settings").click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Save log" }).click(),
+  ]);
+  await page.keyboard.press("Escape");
+  assert.match(download.suggestedFilename(), /^cereal-\d{4}-\d\d-\d\dT[\d-]+\.log$/);
+  await button(0, "Disconnect").click();
+  await pane(0).getByText("Disconnected").waitFor();
+  await shows(0, "back again");
+  await button(0, "Close pane and port").click();
+  await page.getByText("No board connected").waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test("two ports side by side, and a plotter next to its terminal", async () => {
+  await open(0, 0);
+  await say(0, "from A\r\n");
+  await shows(0, "from A");
+  await page.evaluate(() => (document.querySelector(".xterm").dataset.kept = "yes"));
+  await button(0, "Split right").click();
+  await shot("chooser");
+  await open(1, 1);
+  await say(1, "from B\r\n");
+  await shows(1, "from B");
+  assert.ok(!(await screen(0)).includes("from B"));
+  assert.equal(await page.locator("[data-kept]").count(), 1, "splitting rebuilt the terminal");
+
+  await button(0, "Split down").click();
+  await pane(2).getByRole("button", { name: "Plotter" }).first().click();
+  const stop = await page.evaluateHandle(() => window.fake.stream(20_000, 64));
+  await pane(2).getByText("Latest").waitFor();
+  await page.waitForTimeout(1500);
+  await shot("split");
+  assert.equal(await page.getByRole("textbox", { name: "Command" }).count(), 2, "one command box per port");
+  await stop.evaluate((end) => end());
+
+  // The slim scrollbar still scrolls when dragged by its clear edge.
+  const slider = pane(1).locator(".scrollbar.vertical > .slider");
+  await pane(1).locator(".xterm").hover();
+  const bar = await slider.boundingBox();
+  const before = await screen(1);
+  await page.mouse.move(bar.x + 2, bar.y + bar.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bar.x + 2, bar.y - 150, { steps: 3 });
+  await until(async () => (await screen(1)) !== before, "dragging the scrollbar did nothing");
+  await shot("scrollbar");
+  await page.mouse.up();
+  assert.deepEqual(await pane(2).locator("li span:nth-child(2)").allInnerTexts(), ["x", "y", "z"]);
+  await pane(2).locator("canvas").hover();
+  await pane(2).getByText("samples ago").waitFor();
+
+  // The terminal and the plotter share port 0, so closing one keeps it open.
+  await button(0, "Close pane").click();
+  assert.ok(await page.evaluate(() => window.fake.ports[0].readable !== null));
+  await button(1, "Close pane and port").click();
+  await until(() => page.evaluate(() => window.fake.ports[0].readable === null), "port left open");
+  await shows(0, "imu");
+  assert.deepEqual(problems, []);
+});
+
+test("dividers resize by mouse and keyboard", async () => {
+  await button(0, "Split right").click();
+  const divider = page.getByRole("separator");
+  const width = async () => (await pane(0).boundingBox()).width;
+  const start = await width();
+  const box = await divider.boundingBox();
+  await page.mouse.move(box.x + 4, box.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 196, box.y + 200, { steps: 4 });
+  await page.mouse.up();
+  assert.ok(Math.abs(start - 200 - (await width())) < 4);
+  await page.mouse.move(box.x - 196, box.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(0, box.y + 200, { steps: 4 });
+  await page.mouse.up();
+  assert.ok(Math.abs((await width()) - 360) < 3, "a pane went below its smallest size");
+  await divider.dblclick();
+  await divider.focus();
+  await divider.press("ArrowRight");
+  assert.ok((await width()) > start);
+  await divider.dblclick();
+  assert.ok(Math.abs((await width()) - start) < 4);
+  assert.deepEqual(problems, []);
+});
+
+test("four panes stay usable at every window size", async () => {
+  await open(0, 0);
+  await button(0, "Split right").click();
+  await open(1, 1);
+  await button(0, "Split down").click();
+  await open(2, 2);
+  await button(1, "Split down").click();
+  await open(3, 3);
+  const stop = await page.evaluateHandle(() => window.fake.stream(20_000, 64));
+  await page.waitForTimeout(300);
+
+  /** Controls that stick out of their pane or cover each other, by name. */
+  const broken = () => page.evaluate(() => {
+    const found = [];
+    if (document.documentElement.scrollWidth > innerWidth) found.push("page scrolls sideways");
+    for (const pane of document.querySelectorAll("section[aria-label=Pane]")) {
+      const outer = pane.getBoundingClientRect();
+      const controls = [...pane.querySelectorAll("button, input:not([aria-hidden]), [role=combobox]")]
+        .map((e) => ({ name: e.ariaLabel ?? e.textContent, box: e.getBoundingClientRect() }))
+        .filter(({ box }) => box.width > 2);
+      for (const { name, box } of controls) {
+        if (box.left < outer.left || box.right > outer.right || box.bottom > outer.bottom) found.push(`${name} sticks out`);
+      }
+      controls.forEach((a, i) => controls.slice(i + 1).forEach((b) => {
+        const across = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
+        const down = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
+        if (across > 1 && down > 1) found.push(`${a.name} covers ${b.name}`);
+      }));
+      const screen = pane.querySelector(".xterm-screen");
+      const room = screen.closest(".xterm").parentElement;
+      if (screen.clientHeight < 60) found.push("terminal too short");
+      if (screen.clientWidth > room.clientWidth) found.push("terminal text cut off");
+    }
+    return found;
+  });
+  for (const [width, height] of [[1920, 1080], [1280, 760], [1024, 600], [800, 600], [740, 500], [600, 900], [390, 700]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(150);
+    assert.deepEqual(await broken(), [], `at ${width} by ${height}`);
+    await shot(`size-${width}`);
+  }
+  // Every scrollbar looks the same, and a terminal's stays visible while idle.
+  await page.setViewportSize({ width: 740, height: 500 });
+  await stop.evaluate((end) => end());
+  await page.mouse.move(400, 15);
+  await page.waitForTimeout(1500);
+  const looks = await page.evaluate(() => {
+    const look = (style) => [style.width, style.borderLeftWidth, style.borderRadius].join(" ");
+    const main = document.querySelector("main > div");
+    return {
+      page: look(getComputedStyle(main, "::-webkit-scrollbar-thumb")),
+      track: main.offsetWidth - main.clientWidth,
+      terminals: [...document.querySelectorAll(".xterm .scrollbar.vertical")].map((bar) => ({
+        look: look(getComputedStyle(bar.querySelector(".slider"))),
+        opacity: getComputedStyle(bar).opacity,
+      })),
+    };
+  });
+  await shot("scrollbars");
+  assert.equal(looks.track, 14);
+  assert.equal(looks.terminals.length, 4);
+  for (const { look, opacity } of looks.terminals) {
+    assert.equal(look.split(" ").slice(1).join(" "), looks.page.split(" ").slice(1).join(" "));
+    assert.equal(opacity, "1");
+  }
+
+  // Stacked panes are taller than the window, so the last one is reached by scrolling.
+  await button(3, "Pause").click();
+  await page.setViewportSize({ width: 1280, height: 760 });
+  assert.ok((await pane(1).boundingBox()).x > 600, "panes did not go back side by side");
+  assert.deepEqual(problems, []);
+});
+
+test("closing a pane gives its memory back", async () => {
+  const cdp = await app.context.newCDPSession(page);
+  const memory = async () => {
+    await cdp.send("HeapProfiler.collectGarbage");
+    const heap = await cdp.send("Runtime.getHeapUsage");
+    return (heap.usedSize + (heap.backingStorageSize ?? 0)) / 1024 / 1024;
+  };
+  await open(0, 0);
+  await button(0, "Split right").click();
+  const round = async () => {
+    await open(1, 1);
+    await page.evaluate(() => window.fake.ports[1].say("x".repeat(78).concat("\r\n").repeat(40_000)));
+    await page.waitForTimeout(400);
+    const full = await memory();
+    await button(1, "Close pane and port").click();
+    await button(0, "Split right").click();
+    await page.waitForTimeout(200);
+    return { full, after: await memory() };
+  };
+  const first = await round();
+  assert.ok(first.full - first.after > 3, `only ${first.full - first.after} MB came back`);
+  let last;
+  for (let i = 0; i < 4; i++) last = await round();
+  assert.ok(last.after - first.after < 3, `grew by ${last.after - first.after} MB over four rounds`);
+});
+
+test("start screen lists boards by name, live, and connects in one click", async () => {
+  let devices = [];
+  const board = (name, vendorId, productId, product, more) => ({ name, vendorId, productId, product, usedBy: null, allowed: true, ...more });
+  await page.route("**/api/serial-devices", (route) => route.fulfill({ json: devices }));
+  await page.reload();
+  await page.getByText("Plug one in and it appears here.").waitFor();
+  devices = [
+    board("ttyACM0", 0x1a86, 0x55d4, "USB Single Serial"),
+    board("ttyUSB0", 0x10c4, 0xea60, "CP2102 USB to UART Bridge Controller", { usedBy: "picocom" }),
+  ];
+  await page.getByText("ttyACM0").waitFor();
+  await page.getByText("In use by picocom.").waitFor();
+  await shot("boards");
+  await page.evaluate(() => window.fake.add(0x1a86, 0x55d4));
+  await button(0, "Connect ttyACM0").click();
+  await pane(0).getByText("Connected", { exact: true }).waitFor();
+  await pane(0).getByRole("button", { name: "ttyACM0 CH340" }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.fake.filters), [{ usbVendorId: 0x1a86, usbProductId: 0x55d4 }]);
+  await button(0, "Split right").click();
+  await pane(1).getByRole("button", { name: "Plotter" }).waitFor();
+  await pane(1).getByRole("button", { name: "Connect ttyUSB0" }).waitFor();
+  // The terminal is on screen already, so only the plotter is left to open.
+  assert.ok(await button(1, "Terminal").isDisabled());
+  assert.ok(await button(1, "Plotter").isEnabled());
+  await shot("boards-split");
+  await button(1, "Plotter").click();
+  const tab = (n, name) => pane(n).getByRole("tab", { name });
+  const off = async (n, name) => (await tab(n, name).getAttribute("aria-disabled")) === "true";
+  assert.deepEqual([await off(0, "Plotter"), await off(1, "Terminal")], [true, true]);
+  await shot("tabs-taken");
+  await button(1, "Close pane").click();
+  assert.equal(await off(0, "Plotter"), false);
+  assert.deepEqual(problems, []);
+});
+
+test("every control names itself in the same kind of tooltip", async () => {
+  await open(0, 0);
+  const tip = page.locator("[data-slot=tooltip-content]");
+  const away = async () => {
+    await page.mouse.move(500, 450);
+    await until(async () => (await tip.count()) === 0, "the tooltip stayed");
+  };
+  async function hint(target, text, side) {
+    const box = await target.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await until(async () => (await tip.allInnerTexts()).join() === text, `no tooltip "${text}"`);
+    if (side) {
+      const { y } = await tip.boundingBox();
+      assert.equal(y > box.y ? "below" : "above", side, text);
+    }
+    await away();
+  }
+
+  assert.equal(await button(0, "Clear").isDisabled(), true);
+  for (const name of ["Split right", "Split down", "Close pane and port", "Pause", "Clear", "Reset board", "Settings"]) {
+    await hint(button(0, name), name, "below");
+  }
+  await hint(pane(0).getByRole("combobox", { name: "Baud rate" }), "Baud rate", "below");
+  await hint(pane(0).getByRole("combobox", { name: "Line ending" }), "Line ending", "above");
+  await hint(pane(0).getByText(/^RX/), "Received", "below");
+  await hint(pane(0).getByText(/^TX/), "Sent", "below");
+  await hint(page.getByRole("button", { name: "USB serial" }), "USB serial");
+  await button(0, "Reset board").hover();
+  await tip.waitFor();
+  await shot("tooltip");
+  await away();
+
+  // No tooltip repeats a name that is in view, but an icon alone gets one.
+  await button(0, "Disconnect").hover();
+  await page.waitForTimeout(700);
+  assert.equal(await tip.count(), 0);
+  await button(0, "Split right").click();
+  await page.setViewportSize({ width: 800, height: 760 });
+  await hint(button(0, "Disconnect"), "Disconnect", "below");
+  await hint(button(0, "Send"), "Send", "above");
+  await hint(page.getByRole("separator"), "Drag to resize, double-click for equal sizes");
+
+  // A disabled icon does nothing when clicked.
+  await button(0, "Clear").click({ force: true });
+  assert.equal(await page.locator("[title]").count(), 0);
+  assert.deepEqual(problems, []);
+});
