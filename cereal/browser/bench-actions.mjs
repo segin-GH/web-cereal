@@ -41,6 +41,7 @@ try {
       window.fake.add();
     });
 
+    await page.evaluate(() => localStorage.setItem("cereal.plot.12346.4097", '["auto"]'));
     await act(page, "connect", ["button", "Choose port"], `document.querySelector(".xterm-rows")`);
     // A long session: 1.5 MB of history that ends in a known line.
     await page.evaluate(() => {

@@ -20,6 +20,8 @@ beforeEach(async () => {
   page.on("console", (m) => ["error", "warning"].includes(m.type()) && problems.push(m.text()));
   page.on("pageerror", (error) => problems.push(String(error)));
   await page.goto(app.url);
+  // The tests share a browser, which remembers the settings and charts of the last one.
+  await page.evaluate(() => localStorage.clear());
 });
 
 const pane = (n) => page.locator("section").nth(n);
@@ -140,6 +142,7 @@ test("two ports side by side, and a plotter next to its terminal", async () => {
 
   await button(0, "Split down").click();
   await pane(2).getByRole("button", { name: "Plotter" }).first().click();
+  await button(2, "Plot automatically").click();
   const stop = await page.evaluateHandle(() => window.fake.stream(20_000, 64));
   await pane(2).getByText("Latest").waitFor();
   await page.waitForTimeout(1500);
@@ -177,17 +180,18 @@ test("values picked from a pasted line are plotted and remembered", async () => 
     .then((all) => all.map((one) => one.replace(/\s+/g, " ").trim()));
   const legendIs = (expected) =>
     until(async () => (await legend()).join() === expected.join(), `the legend is not ${expected}`);
-  const add = () => button(0, "Add values").click();
+  const add = (name = "Add values") => button(0, name).click();
   const line = page.getByRole("textbox", { name: "Paste a log line" });
-  const picker = page.getByRole("dialog", { name: "Add values" });
+  const picker = page.getByRole("dialog");
 
   await open(0, 0);
   await say(0, `I (1) boot: ready\r\n${heap(0)}`);
   await pane(0).getByRole("tab", { name: "Plotter" }).click();
-  await pane(0).getByText("Press Add values").waitFor();
+  await pane(0).getByText("Nothing is plotted yet").waitFor();
+  assert.equal(await pane(0).locator("canvas").count(), 0);
   await shot("plot-empty");
 
-  await add();
+  await add("New chart");
   await picker.getByRole("button", { name: /before q32/ }).waitFor();
   await shot("picker-recent");
   await line.fill(`[09:05:07.042] ${heap(5).trim()}`);
@@ -196,7 +200,7 @@ test("values picked from a pasted line are plotted and remembered", async () => 
   await picker.getByText("1 match so far, latest 305132").waitFor();
   await picker.getByRole("textbox", { name: "Name of exec" }).fill("executable");
   await shot("picker");
-  await picker.getByRole("button", { name: "Add", exact: true }).click();
+  await picker.getByRole("button", { name: "Add chart" }).click();
   await legendIs(["8bit 305132", "executable 204620"]);
   for (let n = 1; n < 30; n++) {
     await say(0, heap(n * n * 20));
@@ -275,12 +279,14 @@ test("charts of one port share their times, and come and go", async () => {
     }
   };
 
-  // The tests share a browser, which remembers the charts of the last one.
-  await page.evaluate(() => localStorage.clear());
   await open(0, 0);
   await pane(0).getByRole("tab", { name: "Plotter" }).click();
   await talk(10);
+  assert.equal(await count(), 0, "it plotted without being asked to");
+  await button(0, "Plot automatically").click();
   await chart(1).getByText("temp").waitFor();
+  assert.equal(await button(0, "Add values").count(), 0);
+  assert.equal(await button(0, "Plot automatically").count(), 0);
 
   // The picker opens in the same place from every button, and stays there as it grows.
   const place = async (name) => {
@@ -296,7 +302,7 @@ test("charts of one port share their times, and come and go", async () => {
     await until(async () => (await picker.count()) === 0, "the picker stayed open");
     return [x, y, width];
   };
-  assert.deepEqual(await place(button(0, "Add values")), await place(button(0, "New chart")));
+  const placed = await place(button(0, "New chart"));
   await page.setViewportSize({ width: 400, height: 500 });
   await place(button(0, "New chart"));
   const small = await page.evaluate(() => document.documentElement.scrollWidth);
@@ -304,8 +310,9 @@ test("charts of one port share their times, and come and go", async () => {
   await page.setViewportSize({ width: 1280, height: 760 });
 
   // Values that are plotted by themselves stay when others are added.
-  await add(chart(1).getByRole("button", { name: "Add values" }), "heap: free=1 bytes", "free 1");
+  await add(button(0, "New chart"), "heap: free=1 bytes", "free 1");
   await chart(2).getByText("free").waitFor();
+  assert.deepEqual(await place(chart(2).getByRole("button", { name: "Add values" })), placed);
   await chart(1).getByText("temp").waitFor();
   await add(button(0, "New chart"), "motor: at speed=1 rpm", "speed 1");
   await chart(3).getByText("speed").waitFor();
@@ -367,12 +374,12 @@ test("charts of one port share their times, and come and go", async () => {
   await picker.getByText("no room for another chart").waitFor();
   assert.ok(await picker.getByRole("button", { name: "Add chart" }).isDisabled());
   await page.keyboard.press("Escape");
-  while ((await count()) > 1) {
+  while ((await count()) > 0) {
     const before = await count();
     await chart(1).getByRole("button", { name: "Remove chart" }).click();
     await until(async () => (await count()) === before - 1, "the chart stayed");
   }
-  assert.equal(await button(0, "Remove chart").count(), 0);
+  await pane(0).getByText("Nothing is plotted yet").waitFor();
   assert.deepEqual(problems, []);
 });
 

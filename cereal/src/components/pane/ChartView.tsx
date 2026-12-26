@@ -20,7 +20,7 @@ type Props = {
   onChoose: (values: PlotValue[]) => void;
   /** Adds a chart with these values. */
   onAppend: (values: PlotValue[]) => void;
-  onRemove?: () => void;
+  onRemove: () => void;
 };
 
 export function ChartView({ label, log, group, chosen, paused, full, onChoose, onAppend, onRemove }: Props) {
@@ -38,7 +38,7 @@ export function ChartView({ label, log, group, chosen, paused, full, onChoose, o
 
   function remove(name: string) {
     const values = chosen.filter((one) => one.name !== name);
-    if (values.length === 0 && onRemove) onRemove();
+    if (values.length === 0) onRemove();
     else onChoose(values);
   }
 
@@ -87,17 +87,18 @@ export function ChartView({ label, log, group, chosen, paused, full, onChoose, o
               Reset zoom
             </Button>
           )}
-          <ValuePicker
-            label="Add values"
-            log={log}
-            chosen={chosen}
-            // A chart that finds its own values keeps doing so.
-            separate={chosen.length === 0 && names.length > 0}
-            full={full}
-            onChoose={onChoose}
-            onAppend={onAppend}
-          />
-          {onRemove && <IconButton label="Remove chart" icon={Trash2Icon} onClick={onRemove} />}
+          {/* An automatic chart finds its own values. */}
+          {chosen.length > 0 && (
+            <ValuePicker
+              label="Add values"
+              log={log}
+              chosen={chosen}
+              full={full}
+              onChoose={onChoose}
+              onAppend={onAppend}
+            />
+          )}
+          <IconButton label="Remove chart" icon={Trash2Icon} onClick={onRemove} />
         </div>
       </div>
       <div className="relative min-h-0 flex-1">
@@ -113,7 +114,7 @@ export function ChartView({ label, log, group, chosen, paused, full, onChoose, o
               <p>No values yet. The chart starts when a matching line arrives.</p>
             ) : (
               <>
-                <p>Press Add values to pick numbers from any log line, or print lines such as:</p>
+                <p>No values yet. The chart starts when a line holds only values, such as:</p>
                 <code className="font-mono text-foreground">temp:21.5 humidity:40</code>
               </>
             )}

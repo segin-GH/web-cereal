@@ -56,6 +56,7 @@ async function measure({ name, ports, rate, plotter, charts = 0 }) {
   if (plotter) {
     await split(0);
     await sections.nth(1).getByRole("button", { name: "Plotter" }).click();
+    if (!charts) await sections.nth(1).getByRole("button", { name: "Plot automatically" }).click();
   }
 
   const cdp = await app.context.newCDPSession(page);

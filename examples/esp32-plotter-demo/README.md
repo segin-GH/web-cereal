@@ -25,9 +25,9 @@ W (322) radio: signal is -67 dBm, still connected
 
 Your heap numbers will differ.
 
-## Lesson 1: plot without choosing anything
+## Lesson 1: plot without choosing values
 
-Open the **Plotter** tab. `temp` and `humidity` are drawn already, because their line holds only `name:value` pairs. A chart does this as long as you add no values to it.
+Open the **Plotter** tab. It is empty at first. Press **Plot automatically**, and `temp` and `humidity` are drawn, because their line holds only `name:value` pairs.
 
 - Point at the chart to read the values at that moment.
 - Drag across it to zoom in. Double-click to go back.
@@ -37,12 +37,12 @@ Open the **Plotter** tab. `temp` and `humidity` are drawn already, because their
 
 The heap lines hold other words too, so Cereal needs to know which numbers you want.
 
-1. Press **Add values**.
+1. Press **New chart**.
 2. Click the recent line that starts with `app: before work heap`, or paste one from the terminal.
 3. Click the number after `8bit=`. Its name is filled in.
 4. Keep **This message** and press **Add chart**.
 
-The heap gets its own chart below the temperature, because the first chart finds its values by itself. Point at one chart, and both show their values at that moment.
+The heap gets its own chart below the temperature, as the first one finds its values by itself. Point at one chart, and both show their values at that moment.
 
 The free memory falls in steps for 20 seconds, then jumps back up. The program leaks 2 KB each second and then frees it all. A real leak looks the same, but without the jump.
 
@@ -78,7 +78,7 @@ Press **New chart** and choose the `radio: signal is -67 dBm` line. Nothing like
 
 | You print | What to do in Cereal |
 |---|---|
-| `printf("speed:%d current:%.2f\n", ...)` | Nothing, it is plotted by itself |
+| `printf("speed:%d current:%.2f\n", ...)` | Press **Plot automatically** |
 | `ESP_LOGI(TAG, "motor speed=%d rpm", ...)` | Add it once, then it is remembered for that kind of board |
 
 Give each value a label with `=` or `:`, and end each line with a line break. `ESP_LOGI` adds the line break itself. Values that you want to plot against each other belong in one line.

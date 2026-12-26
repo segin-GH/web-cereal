@@ -12,19 +12,24 @@ export type PlotValue = {
 /** One chart of a plotter. Without values, it draws lines that hold only values. */
 export type PlotChart = { id: number; values: PlotValue[] };
 
+const AUTOMATIC = "auto";
 let lastId = 0;
 export const newChart = (values: PlotValue[] = []): PlotChart => ({ id: ++lastId, values });
 
+/** The charts as they are stored. */
+export const packCharts = (charts: PlotChart[]) =>
+  charts.map(({ values }) => (values.length > 0 ? values : AUTOMATIC));
+
 /** Reads the charts from storage. The first version stored the values of its only chart. */
 export function readCharts(saved: unknown): PlotChart[] {
-  if (!Array.isArray(saved)) return [newChart()];
-  const lists: unknown[] = Array.isArray(saved[0]) ? saved : [saved];
-  const charts = lists.filter(Array.isArray).flatMap((list) => {
-    const values = list.filter(isPlotValue);
-    // Leaves out a chart that lost all of its values.
-    return values.length === 0 && list.length > 0 ? [] : [newChart(values)];
+  if (!Array.isArray(saved)) return [];
+  const lists: unknown[] = isPlotValue(saved[0]) ? [saved] : saved;
+  return lists.flatMap((list) => {
+    if (list === AUTOMATIC) return [newChart()];
+    // An empty list is from a version that plotted without being asked to.
+    const values = Array.isArray(list) ? list.filter(isPlotValue) : [];
+    return values.length > 0 ? [newChart(values)] : [];
   });
-  return charts.length > 0 ? charts : [newChart()];
 }
 
 /** A number in a pasted line that can be plotted. */
