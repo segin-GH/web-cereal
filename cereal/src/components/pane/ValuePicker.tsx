@@ -13,7 +13,7 @@ import { OptionSelect } from "./OptionSelect";
 import { formatValue } from "./plot-renderer";
 
 const RECENT_BYTES = 32 * 1024;
-const RECENT_LINES = 4;
+const RECENT_LINES = 6;
 const PREVIEW_MS = 250;
 const TIME = -1;
 

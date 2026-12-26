@@ -44,6 +44,8 @@ temp:21.5 humidity:40
 I (812) imu: x:0.12 y:-0.30 z:0.98
 ```
 
+To learn the plotter with a real board, follow the lessons in the [ESP32 plotter demo](examples/esp32-plotter-demo/README.md).
+
 ### Development
 
 Run these in the `cereal` directory:
