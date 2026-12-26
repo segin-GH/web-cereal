@@ -104,8 +104,10 @@ test("port settings, reset, unplugging, saving and closing", async () => {
   assert.equal(await pane(0).getByLabel("Baud rate").innerText(), "9600");
   await until(() => page.evaluate(() => window.fake.ports[0].opens.at(-1).baudRate === 9600), "not reopened");
   await pane(0).getByText("Connected", { exact: true }).waitFor();
+  const signals = () => page.evaluate(() => window.fake.ports[0].signals.length);
+  await until(async () => (await signals()) === 2, "connecting did not restart the board once");
   await button(0, "Reset board").click();
-  await until(() => page.evaluate(() => window.fake.ports[0].signals.length === 2), "no reset");
+  await until(async () => (await signals()) === 4, "no reset");
   await page.evaluate(() => window.fake.ports[0].unplug());
   await pane(0).getByText("reconnects by itself").waitFor();
   await page.evaluate(() => window.fake.replug(0));
@@ -119,9 +121,23 @@ test("port settings, reset, unplugging, saving and closing", async () => {
   ]);
   await page.keyboard.press("Escape");
   assert.match(download.suggestedFilename(), /^cereal-\d{4}-\d\d-\d\dT[\d-]+\.log$/);
+  assert.equal(await signals(), 0, "an automatic reconnect restarted the board");
+
+  // The row stays in place while its last button changes.
+  const places = () => pane(0).getByRole("button", { name: /^(Pause|Settings|Connect|Disconnect)$/ })
+    .evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().x)));
+  const before = await places();
+  assert.equal(before.length, 3);
+  await display(0, "Restart on connect");
   await button(0, "Disconnect").click();
   await pane(0).getByText("Disconnected").waitFor();
+  assert.deepEqual(await places(), before, "the buttons moved");
+  await shot("disconnected");
   await shows(0, "back again");
+  await button(0, "Connect").click();
+  await pane(0).getByText("Connected", { exact: true }).waitFor();
+  await page.waitForTimeout(200);
+  assert.equal(await signals(), 0, "it restarted the board although that is off");
   await button(0, "Close pane and port").click();
   await page.getByText("No board connected").waitFor();
   assert.deepEqual(problems, []);
@@ -344,8 +360,7 @@ test("charts of one port share their times, and come and go", async () => {
   await page.mouse.down();
   await page.mouse.move(first.x + first.width / 2 + 150, first.y + 20, { steps: 4 });
   await page.mouse.up();
-  await chart(3).getByRole("button", { name: "Reset zoom" }).waitFor();
-  assert.equal(await button(0, "Reset zoom").count(), 3);
+  await until(async () => (await button(0, "Reset zoom").count()) === 3, "not every chart zoomed");
   await page.waitForTimeout(100);
   await cursorsAgree();
   await shot("charts-zoom");
@@ -580,6 +595,8 @@ test("every control names itself in the same kind of tooltip", async () => {
   assert.equal(await tip.count(), 0);
   await button(0, "Split right").click();
   await page.setViewportSize({ width: 800, height: 760 });
+  // The panes take their new size a moment later, which leaves only an icon.
+  await until(async () => (await button(0, "Disconnect").boundingBox()).width < 50, "the button kept its text");
   await hint(button(0, "Disconnect"), "Disconnect", "below");
   await hint(button(0, "Send"), "Send", "above");
   await hint(page.getByRole("separator"), "Drag to resize, double-click for equal sizes");

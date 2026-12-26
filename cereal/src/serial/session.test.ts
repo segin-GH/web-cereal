@@ -84,12 +84,64 @@ describe("SerialSession", () => {
     expect(session.state.get().error).toMatch(/Could not open/);
   });
 
-  it("pulses RTS with DTR off to reset", async () => {
-    const { port, session } = await connected();
-    await session.reset();
-    expect(port.signals).toEqual([
+  describe("restarting the board", () => {
+    const PULSE = [
       { dataTerminalReady: false, requestToSend: true },
       { dataTerminalReady: false, requestToSend: false },
-    ]);
+    ];
+
+    it("pulses RTS with DTR off when asked to, and when the user connects", async () => {
+      const { port, session } = await connected();
+      expect(port.signals).toEqual(PULSE);
+      await session.reset();
+      expect(port.signals).toEqual([...PULSE, ...PULSE]);
+      await session.disconnect();
+      await session.connect();
+      expect(port.signals).toHaveLength(6);
+    });
+
+    it("reads before it restarts, so that no boot output is lost", async () => {
+      const port = new FakePort();
+      const setSignals = port.setSignals.bind(port);
+      port.setSignals = async (signals) => {
+        await setSignals(signals);
+        if (!signals.requestToSend) port.say("boot");
+      };
+      const session = new SerialSession(port.real);
+      await session.connect();
+      await vi.waitFor(() => expect(session.log.size).toBe(4));
+    });
+
+    it("leaves the board alone if it is open, returns, or gets other settings", async () => {
+      const { port, session } = await connected();
+      await session.connect();
+      await session.setOptions({ baudRate: 9600 });
+      expect(port.signals).toHaveLength(2);
+      port.unplug();
+      await vi.waitFor(() => expect(status(session)).toBe("waiting"));
+      const back = new FakePort();
+      await session.deviceReturned(back.real);
+      expect(status(session)).toBe("open");
+      expect(back.signals).toEqual([]);
+    });
+
+    it("does not restart when that is turned off", async () => {
+      const port = new FakePort();
+      const session = new SerialSession(port.real);
+      session.state.set({ restart: false });
+      await session.connect();
+      await session.use(port.real, DEFAULT_OPTIONS);
+      expect(port.signals).toEqual([]);
+    });
+
+    it("connects without an error to a board that cannot restart", async () => {
+      const port = new FakePort();
+      port.setSignals = async () => {
+        throw new DOMException("no signals", "NetworkError");
+      };
+      const session = new SerialSession(port.real);
+      await session.connect();
+      expect(session.state.get()).toMatchObject({ status: "open", error: null });
+    });
   });
 });

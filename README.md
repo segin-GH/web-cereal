@@ -18,6 +18,8 @@ npm start
 
 Open the address that Vite prints and press **Connect** next to your board. The first time, the browser asks you to confirm it. Web Serial works only on `localhost` or an `https` address.
 
+Connecting restarts the board, so the output starts from boot. To attach to a running board without disturbing it, turn off **Restart on connect** in the pane's settings. A board that comes back by itself, or a new baud rate, never causes a restart.
+
 On Linux, the list shows names such as `ttyUSB0` and `ttyACM0`. A browser hides these from web pages, so the local server started by `npm start` or `npm run dev` reads them. Elsewhere, the app shows USB IDs instead.
 
 On Linux, your user needs permission to open serial ports. On Debian and Ubuntu, run `sudo usermod -aG dialout $USER`, then log out and back in.

@@ -5,7 +5,7 @@ import type { Board } from "./boards";
 import {
   removePane, resizeSplit, splitPane, type Direction, type Layout,
 } from "./layout";
-import { loadOptions, loadPlot } from "./port-settings";
+import { loadOptions, loadPlot, loadRestart } from "./port-settings";
 
 export type View = "terminal" | "plotter";
 export type Pane = { id: string; session: SerialSession | null; view: View };
@@ -126,11 +126,13 @@ export class Workspace {
       if (existing.state.get().status === "closed") await existing.connect();
     } else if (pane.session) {
       pane.session.plot.set({ charts: loadPlot(port) });
+      pane.session.state.set({ restart: loadRestart(port) });
       await pane.session.use(port, loadOptions(port));
       await this.#refreshPorts();
     } else {
       const session = new SerialSession(port, loadOptions(port));
       session.plot.set({ charts: loadPlot(port) });
+      session.state.set({ restart: loadRestart(port) });
       this.#watch(session);
       this.state.set({
         sessions: [...sessions, session],

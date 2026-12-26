@@ -14,6 +14,8 @@ export type SessionState = {
   status: Status;
   port: SerialPort;
   options: PortOptions;
+  /** Whether a connection made by the user restarts the board. */
+  restart: boolean;
   /** The system's name for the port, once known. */
   device: Device | null;
   error: string | null;
@@ -65,7 +67,7 @@ export class SerialSession {
   #counterTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(port: SerialPort, options = DEFAULT_OPTIONS) {
-    this.state = new Store<SessionState>({ status: "closed", port, options, device: null, error: null });
+    this.state = new Store<SessionState>({ status: "closed", port, options, restart: true, device: null, error: null });
   }
 
   /** Moves this session to another port and opens it. */
@@ -75,12 +77,17 @@ export class SerialSession {
       await this.#close();
       this.state.set({ port, options, device: null });
       await this.#open();
+      await this.#restart();
     });
   }
 
   async connect() {
     this.#wanted = true;
-    await this.#run(() => this.#open());
+    await this.#run(async () => {
+      if (this.state.get().status === "open") return;
+      await this.#open();
+      await this.#restart();
+    });
   }
 
   async disconnect() {
@@ -119,15 +126,12 @@ export class SerialSession {
     return true;
   }
 
-  /** ESP auto-reset circuit: RTS holds EN low, DTR off keeps normal boot. */
   async reset() {
     await this.#run(async () => {
       const { port, status } = this.state.get();
       if (status !== "open") return;
       try {
-        await port.setSignals({ dataTerminalReady: false, requestToSend: true });
-        await sleep(RESET_PULSE);
-        await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+        await this.#pulse(port);
       } catch (error) {
         // Boards with native USB can drop off the bus during a reset.
         if (this.state.get().status === "open" && port.readable) {
@@ -171,6 +175,25 @@ export class SerialSession {
     this.#writer = port.writable!.getWriter();
     this.state.set({ status: "open" });
     this.#readLoop = this.#read(port);
+  }
+
+  /** ESP auto-reset circuit: RTS holds EN low, DTR off keeps normal boot. */
+  async #pulse(port: SerialPort) {
+    await port.setSignals({ dataTerminalReady: false, requestToSend: true });
+    await sleep(RESET_PULSE);
+    await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+  }
+
+  /**
+   * Starts the output from boot, after a connection made by the user. Not after
+   * an automatic one: a board that leaves USB when it restarts would never stop.
+   */
+  async #restart() {
+    const { port, status, restart } = this.state.get();
+    // The port is being read already, so no boot output is lost.
+    if (status !== "open" || !restart) return;
+    // A board without the circuit stays connected as it is.
+    await this.#pulse(port).catch(() => {});
   }
 
   async #close() {
