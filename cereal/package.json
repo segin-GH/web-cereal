@@ -1,23 +1,40 @@
 {
   "name": "cereal",
   "private": true,
-  "version": "0.0.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
+    "start": "vite build && vite preview",
     "dev": "vite",
-    "build": "vite build",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run --exclude 'browser/**' --exclude 'node_modules/**'",
     "preview": "vite preview",
-    "serve": "serve dist"
-  },
-  "devDependencies": {
-    "autoprefixer": "^10.4.16",
-    "postcss": "^8.4.31",
-    "tailwindcss": "^3.3.5",
-    "vite": "^4.4.5"
+    "test:browser": "node --test browser/app.test.mjs",
+    "bench": "node browser/bench-actions.mjs && node browser/bench-resize.mjs && node browser/bench.mjs"
   },
   "dependencies": {
-    "dotenv": "^16.3.1",
-    "serve": "^14.2.1",
-    "socket.io-client": "^4.7.2"
+    "@base-ui/react": "^1.10.0",
+    "@fontsource-variable/geist": "^6.0.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "class-variance-authority": "^0.7.1",
+    "cn": "^0.5.2",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "shadcn": "^4.24.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/w3c-web-serial": "^1.0.9",
+    "@vitejs/plugin-react": "^6.4.0",
+    "playwright-core": "^1.66.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   }
 }

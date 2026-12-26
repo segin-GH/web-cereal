@@ -7,84 +7,51 @@ Web Cereal provides a fast and lightweight solution for managing your serial dat
 
 ## Getting Started
 
-Follow these steps to get Web Cereal up and running on your system:
+You need Node.js 22.12 or newer, and desktop Chrome or Edge. The browser talks to the board through the [Web Serial API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API), so there is no backend to install.
 
-### Prerequisites
+```bash
+git clone https://github.com/segin-GH/web-cereal.git
+cd web-cereal/cereal
+npm install
+npm start
+```
 
-- Git
-- Node.js `v20.10.0` (Download [here](https://github.com/nodesource/distributions))
-- Python (for the Oats agent)
+Open the address that Vite prints and press **Connect** next to your board. The first time, the browser asks you to confirm it. Web Serial works only on `localhost` or an `https` address.
 
-### Installation
+On Linux, the list shows names such as `ttyUSB0` and `ttyACM0`. A browser hides these from web pages, so the local server started by `npm start` or `npm run dev` reads them. Elsewhere, the app shows USB IDs instead.
 
-1. **Clone the Repository**
-   ```bash
-   git clone https://github.com/segin-GH/web-cereal.git
-   ```
+On Linux, your user needs permission to open serial ports. On Debian and Ubuntu, run `sudo usermod -aG dialout $USER`, then log out and back in.
 
-2. **Frontend Setup**
-   Navigate to the 'cereal' directory and install dependencies:
-   ```bash
-   cd cereal
-   npm install
-   npm run dev
-   ```
+### Split screen
 
-3. **Backend Setup (Oats Agent)**
-   Move to the 'oats' directory and start the agent:
-   ```bash
-   cd ../oats
-   ./dist/oats-agent/oats-agent
-   ```
+Use the split buttons in a pane to open up to 8 panes. Each pane shows its own port, or a second view of a port that is already open, such as a plotter next to its terminal. Drag the line between panes to resize them, or double-click it to make them equal. In a narrow window, panes stack and the page scrolls.
 
-4. **View Logs**
-   Access logs by navigating to the 'logs' directory:
-   ```bash
-   cd ../logs
-   ```
+### Plotter
 
-## Development Setup
+The plotter draws lines that contain only values, with or without an ESP-IDF log prefix:
 
-Here's how you can set up Web Cereal for development:
+```text
+temp:21.5 humidity:40
+21.5,40
+I (812) imu: x:0.12 y:-0.30 z:0.98
+```
 
-### Frontend Development
+### Development
 
-1. **Navigate to the Frontend Directory**
-   ```bash
-   cd cereal
-   ```
+Run these in the `cereal` directory:
 
-2. **Install Dependencies**
-   ```bash
-   npm install
-   ```
+| Command | What it does |
+|---|---|
+| `npm start` | Builds the app and serves it, which is about twice as fast to use as `npm run dev` |
+| `npm run dev` | Starts the development server |
+| `npm test` | Runs the unit tests |
+| `npm run test:browser` | Clicks through the app in Chrome with simulated boards |
+| `npm run bench` | Measures how fast clicks, resizing and streaming are, with up to 8 simulated boards |
+| `npm run build` | Checks types and builds into `dist` |
 
-3. **Launch Development Server**
-   ```bash
-   npm run dev
-   ```
+The browser commands use an installed Chrome, Edge or Chromium. Set `CHROME_PATH` if they do not find it.
 
-### Backend Development (Oats Agent)
-
-1. **Navigate to the Oats Directory**
-   ```bash
-   cd ../oats/oats-agent
-   ```
-
-2. **Install Python Dependencies**
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-3. **Run the Oats Agent**
-   ```bash
-   ./run.py
-   ```
-
-4. **Access Logs**
-   ```bash
-   cd ../logs
-   ```
+The serial code is in `src/serial`, and the panes and the ports they share are in `src/workspace`. The interface is in `src/components/pane`, the local server's port list is in `server`, and the shadcn/ui components are in `src/components/ui`.
 
 
 # Contributing to Web Cereal
