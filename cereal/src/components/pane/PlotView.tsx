@@ -21,7 +21,9 @@ export function PlotView({ session, paused }: { session: SerialSession; paused: 
     savePlot(session.state.get().port, next);
   }
 
-  const append = (values: PlotValue[]) => save([...charts, newChart(values)]);
+  const append = (values: PlotValue[], name: string) => save([...charts, newChart(values, name)]);
+  const change = (chart: PlotChart, part: Partial<PlotChart>) =>
+    save(charts.map((one) => (one === chart ? { ...one, ...part } : one)));
 
   const add = <ValuePicker label="New chart" log={session.log} chosen={[]} full={full} onAppend={append} />;
 
@@ -39,13 +41,15 @@ export function PlotView({ session, paused }: { session: SerialSession; paused: 
       {charts.map((chart, i) => (
         <ChartView
           key={chart.id}
-          label={`Chart ${i + 1}`}
+          name={chart.name}
+          placeholder={`Chart ${i + 1}`}
           log={session.log}
           group={group}
           chosen={chart.values}
           paused={paused}
           full={full}
-          onChoose={(values) => save(charts.map((one) => (one === chart ? { ...one, values } : one)))}
+          onRename={(name) => change(chart, { name })}
+          onChoose={(values) => change(chart, { values })}
           onAppend={append}
           onRemove={() => save(charts.filter((one) => one !== chart))}
         />

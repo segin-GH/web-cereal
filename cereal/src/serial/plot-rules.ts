@@ -10,18 +10,30 @@ export type PlotValue = {
 };
 
 /** One chart of a plotter, with at least one value. */
-export type PlotChart = { id: number; values: PlotValue[] };
+export type PlotChart = {
+  id: number;
+  /** Given by the user, or empty. */
+  name: string;
+  values: PlotValue[];
+};
 
 let lastId = 0;
-export const newChart = (values: PlotValue[]): PlotChart => ({ id: ++lastId, values });
+export const newChart = (values: PlotValue[], name = ""): PlotChart => ({ id: ++lastId, name, values });
 
-/** Reads the charts from storage. The first version stored the values of its only chart. */
+/** The charts as they are stored. */
+export const packCharts = (charts: PlotChart[]) => charts.map(({ name, values }) => ({ name, values }));
+
+/**
+ * Reads the charts from storage. Earlier versions stored only the values: of one
+ * chart at first, and later a list for each chart.
+ */
 export function readCharts(saved: unknown): PlotChart[] {
   if (!Array.isArray(saved)) return [];
   const lists: unknown[] = isPlotValue(saved[0]) ? [saved] : saved;
   return lists.flatMap((list) => {
-    const values = Array.isArray(list) ? list.filter(isPlotValue) : [];
-    return values.length > 0 ? [newChart(values)] : [];
+    const chart = (Array.isArray(list) ? { values: list } : list ?? {}) as Record<string, unknown>;
+    const values = Array.isArray(chart.values) ? chart.values.filter(isPlotValue) : [];
+    return values.length > 0 ? [newChart(values, typeof chart.name === "string" ? chart.name : "")] : [];
   });
 }
 

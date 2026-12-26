@@ -16,6 +16,7 @@ const RECENT_BYTES = 32 * 1024;
 const RECENT_LINES = 6;
 const PREVIEW_MS = 250;
 const TIME = -1;
+export const MAX_CHART_NAME = 60;
 
 type Props = {
   label: string;
@@ -25,16 +26,13 @@ type Props = {
   /** Whether there is no room for another chart. */
   full: boolean;
   onChoose?: (values: PlotValue[]) => void;
-  onAppend: (values: PlotValue[]) => void;
+  /** Makes a chart of its own, with a name that may be empty. */
+  onAppend: (values: PlotValue[], name: string) => void;
 };
 
 /** Turns a pasted log line into lines on the chart. */
 export function ValuePicker({ label, onChoose, onAppend, ...props }: Props) {
   const [open, setOpen] = useState(false);
-  const close = (then?: (values: PlotValue[]) => void) => (values: PlotValue[]) => {
-    then?.(values);
-    setOpen(false);
-  };
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button variant="outline" size="sm" />}>
@@ -42,7 +40,17 @@ export function ValuePicker({ label, onChoose, onAppend, ...props }: Props) {
       </DialogTrigger>
       <DialogContent>
         <DialogTitle>{label}</DialogTitle>
-        <PickerForm {...props} onChoose={close(onChoose)} onAppend={close(onAppend)} />
+        <PickerForm
+          {...props}
+          onChoose={(values) => {
+            onChoose?.(values);
+            setOpen(false);
+          }}
+          onAppend={(values, name) => {
+            onAppend(values, name);
+            setOpen(false);
+          }}
+        />
       </DialogContent>
     </Dialog>
   );
@@ -72,6 +80,7 @@ function PickerForm({ log, chosen, full, onChoose, onAppend }: Omit<Props, "labe
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<number[]>([]);
   const [names, setNames] = useState<Record<number, string>>({});
+  const [chartName, setChartName] = useState("");
   const [anywhere, setAnywhere] = useState(false);
   const [x, setX] = useState(TIME);
   const [recent] = useState(() => recentLines(log));
@@ -121,7 +130,7 @@ function PickerForm({ log, chosen, full, onChoose, onAppend }: Omit<Props, "labe
       const name = names[picked[i]]?.trim() || value.name;
       all.push({ ...value, name: uniqueName(name, all.map((one) => one.name)) });
     });
-    if (apart) onAppend(all);
+    if (apart) onAppend(all, chartName.trim());
     else onChoose?.(all);
   }
 
@@ -193,7 +202,7 @@ function PickerForm({ log, chosen, full, onChoose, onAppend }: Omit<Props, "labe
 
       {picked.length > 0 && (
         <>
-          <Part title={picked.length > 1 ? "Names" : "Name"}>
+          <Part title={picked.length > 1 ? "Value names" : "Value name"}>
             <div className="grid grid-cols-2 gap-1.5">
               {picked.map((i) => (
                 <Input
@@ -232,6 +241,18 @@ function PickerForm({ log, chosen, full, onChoose, onAppend }: Omit<Props, "labe
                 onChange={setX}
               />
             </div>
+          )}
+          {apart && (
+            <Part title="Chart name (optional)">
+              <Input
+                aria-label="Chart name"
+                value={chartName}
+                maxLength={MAX_CHART_NAME}
+                onChange={(e) => setChartName(e.target.value)}
+                autoComplete="off"
+                className="h-7"
+              />
+            </Part>
           )}
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0 text-[13px] text-muted-foreground">

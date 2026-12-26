@@ -7,23 +7,28 @@ import type { PlotValue } from "@/serial/plot-rules";
 import { IconButton } from "./IconButton";
 import type { PlotGroup } from "./plot-group";
 import { formatValue, NO_LEGEND, PlotRenderer, seriesColor, type Legend } from "./plot-renderer";
-import { ValuePicker } from "./ValuePicker";
+import { MAX_CHART_NAME, ValuePicker } from "./ValuePicker";
 
 type Props = {
-  label: string;
+  name: string;
+  /** What to call the chart while it has no name. */
+  placeholder: string;
   log: SerialLog;
   group: PlotGroup;
   chosen: PlotValue[];
   paused: boolean;
   /** Whether the plotter has no room for another chart. */
   full: boolean;
+  onRename: (name: string) => void;
   onChoose: (values: PlotValue[]) => void;
   /** Adds a chart with these values. */
-  onAppend: (values: PlotValue[]) => void;
+  onAppend: (values: PlotValue[], name: string) => void;
   onRemove: () => void;
 };
 
-export function ChartView({ label, log, group, chosen, paused, full, onChoose, onAppend, onRemove }: Props) {
+export function ChartView({
+  name: title, placeholder, log, group, chosen, paused, full, onRename, onChoose, onAppend, onRemove,
+}: Props) {
   const container = useRef<HTMLDivElement>(null);
   const renderer = useRef<PlotRenderer | null>(null);
   const [legend, setLegend] = useState<Legend>(NO_LEGEND);
@@ -47,8 +52,19 @@ export function ChartView({ label, log, group, chosen, paused, full, onChoose, o
   const empty = series.every((one) => one.value === null) && at === null;
 
   return (
-    <section aria-label={label} className="flex min-h-44 flex-1 flex-col px-3 pt-2 pb-1 not-first:border-t">
+    <section aria-label={title.trim() || placeholder} className="flex min-h-44 flex-1 flex-col px-3 pt-2 pb-1 not-first:border-t">
       <div className="flex items-start gap-3 pb-2">
+        <input
+          aria-label="Chart name"
+          value={title}
+          placeholder={placeholder}
+          maxLength={MAX_CHART_NAME}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => onRename(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+          className="field-sizing-content h-7 max-w-[40%] min-w-16 shrink-0 truncate rounded-md bg-transparent px-1.5 font-medium outline-none placeholder:text-muted-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+        />
         <ul aria-label="Values" className="flex min-h-7 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
           {series.map(({ name, value, hidden }, i) => (
             <li key={name} className="flex max-w-full items-center">

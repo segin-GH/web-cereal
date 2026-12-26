@@ -336,6 +336,17 @@ test("charts of one port share their times, and come and go", async () => {
   await page.waitForTimeout(200);
   await shot("charts");
 
+  // A name can be typed in place. It must not restart the chart, and an empty one is fine.
+  const names = () => pane(0).getByRole("textbox", { name: "Chart name" });
+  await pane(0).locator("canvas").nth(1).evaluate((canvas) => (canvas.dataset.kept = "yes"));
+  await names().nth(1).fill("Free heap");
+  await names().nth(1).press("Enter");
+  await pane(0).getByRole("region", { name: "Free heap" }).waitFor();
+  assert.equal(await pane(0).locator("canvas[data-kept]").count(), 1, "renaming rebuilt the chart");
+  await shot("chart-names");
+  await names().nth(1).fill("");
+  await chart(2).waitFor();
+
   const areas = async () => {
     const boxes = [];
     for (const i of [1, 2, 3]) boxes.push(await chart(i).locator(".u-over").boundingBox());
@@ -369,15 +380,27 @@ test("charts of one port share their times, and come and go", async () => {
   await chart(3).getByRole("button", { name: "Reset zoom" }).click();
   await until(async () => (await button(0, "Reset zoom").count()) === 0, "a chart stayed zoomed");
 
+  await names().nth(0).fill("Climate");
   await page.reload();
   await open(0, 0);
   await pane(0).getByRole("tab", { name: "Plotter" }).click();
+  await until(async () => (await names().count()) === 3, "the charts are gone");
+  assert.equal(await names().nth(0).inputValue(), "Climate");
+  await names().nth(0).fill("");
   assert.equal(await count(), 3);
   await talk(5);
   await chart(3).getByText("speed").waitFor();
 
   await chart(3).getByRole("button", { name: "Remove speed" }).click();
   await until(async () => (await count()) === 2, "an empty chart stayed");
+  await button(0, "New chart").click();
+  await line.fill("heap: free=1 bytes");
+  await picker.getByRole("button", { name: "free 1" }).click();
+  await picker.getByRole("textbox", { name: "Chart name" }).fill(" Memory ");
+  await shot("picker-name");
+  await picker.getByRole("button", { name: "Add chart" }).click();
+  await pane(0).getByRole("region", { name: "Memory" }).getByRole("button", { name: "Remove chart" }).click();
+  await until(async () => (await names().count()) === 2, "the named chart stayed");
   for (let i = 3; i <= 6; i++) {
     await add(button(0, "New chart"), "heap: free=1 bytes", "free 1");
     await until(async () => (await count()) === i, `no chart ${i}`);
