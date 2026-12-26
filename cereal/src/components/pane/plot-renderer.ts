@@ -1,191 +1,258 @@
-import { MAX_SAMPLES, PlotData } from "@/serial/plot";
+import uPlot from "uplot";
+import { formatTime } from "@/serial/format";
 import type { SerialLog } from "@/serial/log";
+import { MAX_SERIES, PlotData } from "@/serial/plot";
+import type { PlotValue } from "@/serial/plot-rules";
+import type { PlotGroup } from "./plot-group";
 
-const PAD = { top: 12, right: 12, bottom: 12, left: 56 };
-const FRAME_MS = 1000 / 30;
 const LEGEND_MS = 100;
+/** Fewer samples than one per this many pixels are drawn as dots as well. */
+const DOT_SPACE = 10;
 
 export const seriesColor = (index: number) => `var(--series-${index + 1})`;
 
 export type Legend = {
-  names: string[];
-  values: number[];
-  /** How many samples before the newest one, or null for the newest. */
-  ago: number | null;
+  series: { name: string; value: number | null; hidden: boolean }[];
+  /** The place on the x axis under the mouse, or null when showing the latest values. */
+  at: string | null;
+  zoomed: boolean;
 };
 
-export const formatValue = (n: number) =>
-  Number.isNaN(n) ? "-" : String(Number(n.toPrecision(5)));
+export type Range = [min: number, max: number];
 
-/** Round values that cover the range, about five of them. */
-export function axisTicks(min: number, max: number) {
-  if (min === max) {
-    const room = Math.abs(min) * 0.1 || 1;
-    min -= room;
-    max += room;
-  }
-  const rough = (max - min) / 4;
-  const power = 10 ** Math.floor(Math.log10(rough));
-  const step = [1, 2, 5, 10].map((m) => m * power).find((s) => s >= rough) ?? 10 * power;
-  const first = Math.floor(min / step);
-  const last = Math.ceil(max / step);
-  return Array.from({ length: last - first + 1 }, (_, i) =>
-    Number(((first + i) * step).toPrecision(12)),
-  );
+export const NO_LEGEND: Legend = { series: [], at: null, zoomed: false };
+
+/** Whole numbers stay exact, and others lose their float noise. */
+export const formatValue = (n: number | null) =>
+  n === null ? "-" : String(Number.isInteger(n) ? n : Number(n.toPrecision(7)));
+
+/** Labels for the time axis, as precise as the distance between them. */
+export function formatTicks(times: number[], step: number) {
+  return times.map((time) => formatTime(Math.round(time)).slice(0, step < 1000 ? 12 : step < 60_000 ? 8 : 5));
+}
+
+/** One value still needs an axis with some length. */
+export function withRoom(min: number, max: number, room: number): Range {
+  return min === max ? [min - room, max + room] : [min, max];
 }
 
 /**
- * Draws a log's values on a canvas. It draws at most 30 times a second, only
- * after a change, and not at all while the browser tab is hidden.
+ * Draws one chart of a log's values with uPlot. Its group decides when, and
+ * which times to show.
  */
 export class PlotRenderer {
-  #canvas: HTMLCanvasElement;
-  #context: CanvasRenderingContext2D;
+  readonly byTime: boolean;
+  /** The room that the labels of the y axis need. */
+  axisWidth = 0;
+  #group: PlotGroup;
+  #container: HTMLElement;
   #data: PlotData;
+  #xName: string | null;
   #onLegend: (legend: Legend) => void;
   #observer: ResizeObserver;
-  #colors: string[];
-  #line: string;
-  #text: string;
-  #font: string;
-  #surface: string;
+  #chart: uPlot | null = null;
+  #hidden = new Set<string>();
+  /** What an x axis of values is zoomed to. The group zooms the time. */
+  #zoom: Range | null = null;
   #width = 0;
   #height = 0;
-  #hover: number | null = null;
-  #frame = 0;
-  #lastDraw = 0;
   #lastLegend = 0;
   #legendTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(canvas: HTMLCanvasElement, log: SerialLog, onLegend: (legend: Legend) => void) {
-    this.#canvas = canvas;
-    this.#context = canvas.getContext("2d")!;
+  constructor(
+    group: PlotGroup,
+    container: HTMLElement,
+    log: SerialLog,
+    values: PlotValue[],
+    onLegend: (legend: Legend) => void,
+  ) {
+    this.#group = group;
+    this.#container = container;
     this.#onLegend = onLegend;
-    const style = getComputedStyle(canvas);
-    const color = (name: string) => style.getPropertyValue(name).trim();
-    this.#colors = Array.from({ length: 8 }, (_, i) => color(`--series-${i + 1}`));
-    this.#line = color("--border");
-    this.#text = color("--muted-foreground");
-    this.#surface = color("--card");
-    this.#font = `12px ${style.fontFamily}`;
-    this.#data = new PlotData(log, () => this.#schedule());
+    this.#xName = values.find((one) => one.x)?.x?.name ?? null;
+    this.byTime = this.#xName === null;
+    this.#data = new PlotData(log, values, () => group.schedule());
     this.#observer = new ResizeObserver(([entry]) => {
-      this.#width = entry.contentRect.width;
-      this.#height = entry.contentRect.height;
-      const scale = window.devicePixelRatio;
-      canvas.width = Math.round(this.#width * scale);
-      canvas.height = Math.round(this.#height * scale);
-      this.#draw();
+      this.#width = Math.floor(entry.contentRect.width);
+      this.#height = Math.floor(entry.contentRect.height);
+      if (this.#chart) this.#chart.setSize({ width: this.#width, height: this.#height });
+      else group.schedule();
     });
-    this.#observer.observe(canvas);
+    this.#observer.observe(container);
+    container.addEventListener("pointerenter", this.#enter);
+    container.addEventListener("pointerleave", this.#leave);
+    group.add(this);
+    this.#updateLegend();
+  }
+
+  get span() {
+    return this.#data.span;
   }
 
   pause(paused: boolean) {
     this.#data.freeze(paused);
   }
 
-  /** Points at a position in CSS pixels from the left, or at nothing. */
-  hover(x: number | null) {
-    const width = this.#width - PAD.left - PAD.right;
-    this.#hover =
-      x === null ? null : Math.max(0, Math.round(((x - PAD.left) / width) * (MAX_SAMPLES - 1)));
-    this.#lastDraw = this.#lastLegend = 0;
-    this.#schedule();
+  toggle(name: string) {
+    if (!this.#hidden.delete(name)) this.#hidden.add(name);
+    const index = this.#data.series.findIndex((one) => one.name === name);
+    if (index >= 0) this.#chart?.setSeries(index + 1, { show: !this.#hidden.has(name) });
+    this.#sendLegend();
+  }
+
+  resetZoom() {
+    this.#setZoom(null);
+  }
+
+  /** Tells the other charts which time is under the mouse. */
+  lead() {
+    const left = this.#chart?.cursor.left ?? -10;
+    this.#group.point(this, left < 0 ? null : this.#chart!.posToVal(left, "x"));
+  }
+
+  /** Shows the same time as the chart under the mouse, or no time. */
+  pointAt(time: number | null) {
+    const chart = this.#chart;
+    if (!chart) return;
+    const left = time === null ? -10 : chart.valToPos(time, "x");
+    chart.setCursor({ left, top: time === null ? -10 : 0 }, false);
+    this.#updateLegend();
   }
 
   dispose() {
+    this.#group.remove(this);
+    this.#container.removeEventListener("pointerenter", this.#enter);
+    this.#container.removeEventListener("pointerleave", this.#leave);
     this.#data.dispose();
     this.#observer.disconnect();
-    cancelAnimationFrame(this.#frame);
+    this.#chart?.destroy();
     clearTimeout(this.#legendTimer);
   }
 
-  #schedule() {
-    this.#frame ||= requestAnimationFrame((now) => {
-      this.#frame = 0;
-      if (now - this.#lastDraw < FRAME_MS - 2) return this.#schedule();
-      this.#lastDraw = now;
-      this.#draw();
-    });
-  }
-
-  #draw() {
-    const { series, length } = this.#data;
-    const c = this.#context;
-    const scale = this.#canvas.width / (this.#width || 1);
-    c.setTransform(scale, 0, 0, scale, 0, 0);
-    c.clearRect(0, 0, this.#width, this.#height);
+  draw() {
     this.#updateLegend();
-    if (length === 0) return;
-
-    let min = Infinity;
-    let max = -Infinity;
-    for (const one of series) {
-      for (let i = 0; i < length; i++) {
-        const v = this.#data.value(one, i);
-        if (v < min) min = v;
-        if (v > max) max = v;
-      }
+    if (this.#width <= 0 || this.#height <= 0) return;
+    const { x, values } = this.#data.samples();
+    if (!this.#chart) {
+      this.#chart = new uPlot(this.#options(), [x, ...values], this.#container);
+    } else {
+      this.#chart.setData([x, ...values]);
     }
-    if (!Number.isFinite(min) || !Number.isFinite(max)) return;
-    const ticks = axisTicks(min, max);
-    const low = ticks[0];
-    const high = ticks[ticks.length - 1];
-    const width = this.#width - PAD.left - PAD.right;
-    const height = this.#height - PAD.top - PAD.bottom;
-    const x = (i: number) => PAD.left + (i / (MAX_SAMPLES - 1)) * width;
-    const y = (v: number) => PAD.top + ((high - v) / (high - low)) * height;
-
-    c.lineWidth = 1;
-    c.strokeStyle = this.#line;
-    c.fillStyle = this.#text;
-    c.font = this.#font;
-    c.textAlign = "right";
-    c.textBaseline = "middle";
-    c.beginPath();
-    for (const tick of ticks) {
-      const at = Math.round(y(tick)) + 0.5;
-      c.moveTo(PAD.left, at);
-      c.lineTo(PAD.left + width, at);
-      c.fillText(formatValue(tick), PAD.left - 10, at);
-    }
-    c.stroke();
-
-    c.lineWidth = 2;
-    c.lineJoin = "round";
-    series.forEach((one, s) => {
-      c.strokeStyle = this.#colors[s];
-      c.beginPath();
-      for (let i = 0; i < length; i++) {
-        const v = this.#data.value(one, i);
-        if (!Number.isNaN(v)) c.lineTo(x(i), y(v));
-      }
-      c.stroke();
-    });
-
-    const at = this.#hoverIndex();
-    if (at === null) return;
-    c.lineWidth = 1;
-    c.strokeStyle = this.#text;
-    c.beginPath();
-    c.moveTo(x(at), PAD.top);
-    c.lineTo(x(at), PAD.top + height);
-    c.stroke();
-    c.lineWidth = 2;
-    c.strokeStyle = this.#surface;
-    series.forEach((one, s) => {
-      const v = this.#data.value(one, at);
-      if (Number.isNaN(v)) return;
-      c.fillStyle = this.#colors[s];
-      c.beginPath();
-      c.arc(x(at), y(v), 5, 0, Math.PI * 2);
-      c.fill();
-      c.stroke();
-    });
   }
 
-  #hoverIndex() {
-    return this.#hover === null ? null : Math.min(this.#hover, this.#data.length - 1);
+  /** Lays the chart out again after the shared width of the y axes changed. */
+  align() {
+    this.#chart?.redraw(true, true);
+  }
+
+  #enter = () => this.#group.enter(this);
+  #leave = () => this.#group.leave(this);
+
+  #setZoom(range: Range | null) {
+    if (this.byTime) return this.#group.setZoom(range);
+    this.#zoom = range;
+    this.#group.schedule();
+  }
+
+  #options(): uPlot.Options {
+    const style = getComputedStyle(this.#container);
+    const color = (name: string) => style.getPropertyValue(name).trim();
+    const colors = Array.from({ length: MAX_SERIES }, (_, i) => color(`--series-${i + 1}`));
+    const { byTime } = this;
+    const axis: uPlot.Axis = {
+      stroke: color("--muted-foreground"),
+      font: `12px ${style.fontFamily}`,
+      grid: { stroke: color("--border"), width: 1 },
+      ticks: { show: false },
+      gap: 8,
+    };
+
+    return {
+      width: this.#width,
+      height: this.#height,
+      ms: 1,
+      padding: [8, 12, 0, 0],
+      legend: { show: false },
+      scales: {
+        x: {
+          time: byTime,
+          range: (_, min, max) => {
+            if (byTime) return this.#group.range() ?? [min, max];
+            if (this.#zoom) return this.#zoom;
+            // An empty chart has no limits yet.
+            if (min === null || max === null) return [null, null];
+            return withRoom(min, max, Math.abs(min) * 0.1 || 1);
+          },
+        },
+      },
+      axes: [
+        {
+          ...axis,
+          size: 30,
+          space: 90,
+          ...(byTime
+            ? { values: (_: uPlot, times: number[], _axis: number, _space: number, step: number) => formatTicks(times, step) }
+            : {
+                values: (_: uPlot, ticks: number[]) => ticks.map(formatValue),
+                label: this.#xName!,
+                labelSize: 20,
+                labelFont: axis.font,
+              }),
+        },
+        {
+          ...axis,
+          values: (_, ticks) => ticks.map(formatValue),
+          // Wide enough for the longest label of every chart, so that their times line up.
+          size: (_, labels) => {
+            this.axisWidth = Math.max(40, ...(labels ?? []).map((text) => text.length * 7.5 + 14));
+            return this.#group.axisWidth();
+          },
+        },
+      ],
+      series: [
+        {},
+        ...this.#data.series.map(({ name }, i): uPlot.Series => ({
+          label: name,
+          show: !this.#hidden.has(name),
+          stroke: colors[i],
+          width: 2,
+          // Each line holds some of the values, so a missing one is no break.
+          spanGaps: true,
+          // Samples in x order are not in the order they came, so no line joins them.
+          ...(byTime ? {} : { paths: () => null }),
+          points: { size: 5, width: 0, fill: colors[i], show: byTime ? isSparse : true },
+        })),
+      ],
+      cursor: {
+        y: false,
+        hover: { skip: [null] },
+        drag: { x: true, y: false, setScale: false },
+        points: { size: 9, width: 2, stroke: color("--card"), fill: (_, i) => colors[i - 1] },
+        bind: {
+          dblclick: () => () => {
+            this.resetZoom();
+            return null;
+          },
+        },
+      },
+      hooks: {
+        setCursor: [
+          () => {
+            this.#updateLegend();
+            // It also runs while uPlot is still being made.
+            if (this.#chart) this.lead();
+          },
+        ],
+        setSelect: [
+          (chart) => {
+            const { left, width } = chart.select;
+            if (width <= 0) return;
+            chart.setSelect({ left: 0, top: 0, width: 0, height: 0 }, false);
+            this.#setZoom([chart.posToVal(left, "x"), chart.posToVal(left + width, "x")]);
+          },
+        ],
+      },
+    };
   }
 
   /** The legend is ordinary page text, and nobody reads it faster than this. */
@@ -194,14 +261,34 @@ export class PlotRenderer {
     const wait = Math.max(0, LEGEND_MS - (performance.now() - this.#lastLegend));
     this.#legendTimer = setTimeout(() => {
       this.#legendTimer = undefined;
-      this.#lastLegend = performance.now();
-      const { series, length } = this.#data;
-      const at = this.#hoverIndex();
-      this.#onLegend({
-        names: series.map((s) => s.name),
-        values: length ? series.map((s) => this.#data.value(s, at ?? length - 1)) : [],
-        ago: at === null ? null : length - 1 - at,
-      });
+      this.#sendLegend();
     }, wait);
   }
+
+  #sendLegend() {
+    this.#lastLegend = performance.now();
+    const cursor = this.#chart?.cursor;
+    const index = cursor && cursor.left! >= 0 ? cursor.idx : null;
+    const x = index == null ? undefined : this.#chart!.data[0][index];
+    const hovers = x !== undefined;
+    this.#onLegend({
+      series: this.#data.series.map(({ name, values }, i) => {
+        const at = hovers ? cursor!.idxs?.[i + 1] : null;
+        const value = hovers
+          ? at == null ? null : this.#chart!.data[i + 1]?.[at]
+          : values.findLast((one) => one !== null);
+        return { name, value: value ?? null, hidden: this.#hidden.has(name) };
+      }),
+      at: !hovers ? null : this.#xName === null ? formatTime(x) : `${this.#xName}: ${formatValue(x)}`,
+      zoomed: (this.byTime ? this.#group.zoom : this.#zoom) !== null,
+    });
+  }
+}
+
+/** Whether a series has so few values in view that each can have a dot. */
+function isSparse(chart: uPlot, series: number, first: number, last: number) {
+  let left = chart.over.clientWidth / DOT_SPACE;
+  const values = chart.data[series];
+  for (let i = first; i <= last && left >= 0; i++) if (values[i] != null) left--;
+  return left >= 0;
 }

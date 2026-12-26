@@ -20,6 +20,8 @@ beforeEach(async () => {
   page.on("console", (m) => ["error", "warning"].includes(m.type()) && problems.push(m.text()));
   page.on("pageerror", (error) => problems.push(String(error)));
   await page.goto(app.url);
+  // The tests share a browser, which remembers the settings and charts of the last one.
+  await page.evaluate(() => localStorage.clear());
 });
 
 const pane = (n) => page.locator("section").nth(n);
@@ -102,8 +104,10 @@ test("port settings, reset, unplugging, saving and closing", async () => {
   assert.equal(await pane(0).getByLabel("Baud rate").innerText(), "9600");
   await until(() => page.evaluate(() => window.fake.ports[0].opens.at(-1).baudRate === 9600), "not reopened");
   await pane(0).getByText("Connected", { exact: true }).waitFor();
+  const signals = () => page.evaluate(() => window.fake.ports[0].signals.length);
+  await until(async () => (await signals()) === 2, "connecting did not restart the board once");
   await button(0, "Reset board").click();
-  await until(() => page.evaluate(() => window.fake.ports[0].signals.length === 2), "no reset");
+  await until(async () => (await signals()) === 4, "no reset");
   await page.evaluate(() => window.fake.ports[0].unplug());
   await pane(0).getByText("reconnects by itself").waitFor();
   await page.evaluate(() => window.fake.replug(0));
@@ -117,9 +121,23 @@ test("port settings, reset, unplugging, saving and closing", async () => {
   ]);
   await page.keyboard.press("Escape");
   assert.match(download.suggestedFilename(), /^cereal-\d{4}-\d\d-\d\dT[\d-]+\.log$/);
+  assert.equal(await signals(), 0, "an automatic reconnect restarted the board");
+
+  // The row stays in place while its last button changes.
+  const places = () => pane(0).getByRole("button", { name: /^(Pause|Settings|Connect|Disconnect)$/ })
+    .evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().x)));
+  const before = await places();
+  assert.equal(before.length, 3);
+  await display(0, "Restart on connect");
   await button(0, "Disconnect").click();
   await pane(0).getByText("Disconnected").waitFor();
+  assert.deepEqual(await places(), before, "the buttons moved");
+  await shot("disconnected");
   await shows(0, "back again");
+  await button(0, "Connect").click();
+  await pane(0).getByText("Connected", { exact: true }).waitFor();
+  await page.waitForTimeout(200);
+  assert.equal(await signals(), 0, "it restarted the board although that is off");
   await button(0, "Close pane and port").click();
   await page.getByText("No board connected").waitFor();
   assert.deepEqual(problems, []);
@@ -140,6 +158,10 @@ test("two ports side by side, and a plotter next to its terminal", async () => {
 
   await button(0, "Split down").click();
   await pane(2).getByRole("button", { name: "Plotter" }).first().click();
+  await button(2, "New chart").click();
+  await page.getByRole("textbox", { name: "Paste a log line" }).fill("imu: x:0.1 y:0.2 z:0.3");
+  for (const name of ["x 0.1", "y 0.2", "z 0.3"]) await page.getByRole("dialog").getByRole("button", { name }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Add chart" }).click();
   const stop = await page.evaluateHandle(() => window.fake.stream(20_000, 64));
   await pane(2).getByText("Latest").waitFor();
   await page.waitForTimeout(1500);
@@ -159,8 +181,8 @@ test("two ports side by side, and a plotter next to its terminal", async () => {
   await shot("scrollbar");
   await page.mouse.up();
   assert.deepEqual(await pane(2).locator("li span:nth-child(2)").allInnerTexts(), ["x", "y", "z"]);
-  await pane(2).locator("canvas").hover();
-  await pane(2).getByText("samples ago").waitFor();
+  await pane(2).locator(".u-over").hover();
+  await pane(2).getByText(/^\d\d:\d\d:\d\d\.\d{3}$/).waitFor();
 
   // The terminal and the plotter share port 0, so closing one keeps it open.
   await button(0, "Close pane").click();
@@ -168,6 +190,234 @@ test("two ports side by side, and a plotter next to its terminal", async () => {
   await button(1, "Close pane and port").click();
   await until(() => page.evaluate(() => window.fake.ports[0].readable === null), "port left open");
   await shows(0, "imu");
+  assert.deepEqual(problems, []);
+});
+
+test("values picked from a pasted line are plotted and remembered", async () => {
+  const heap = (n) => `I (${n}) app: before q32 init heap: 8bit=${305_132 - n} bytes, 32bit=${382_128 - n} bytes, exec=204620 bytes\r\n`;
+  const legend = () => pane(0).getByRole("list", { name: "Values" }).first().locator("li").allInnerTexts()
+    .then((all) => all.map((one) => one.replace(/\s+/g, " ").trim()));
+  const legendIs = (expected) =>
+    until(async () => (await legend()).join() === expected.join(), `the legend is not ${expected}`);
+  const add = (name = "Add values") => button(0, name).click();
+  const line = page.getByRole("textbox", { name: "Paste a log line" });
+  const picker = page.getByRole("dialog");
+
+  await open(0, 0);
+  await say(0, `I (1) boot: ready\r\n${heap(0)}`);
+  await pane(0).getByRole("tab", { name: "Plotter" }).click();
+  await pane(0).getByText("Nothing is plotted yet").waitFor();
+  assert.equal(await pane(0).locator("canvas").count(), 0);
+  await shot("plot-empty");
+
+  await add("New chart");
+  await picker.getByRole("button", { name: /before q32/ }).waitFor();
+  await shot("picker-recent");
+  await line.fill(`[09:05:07.042] ${heap(5).trim()}`);
+  await picker.getByRole("button", { name: "8bit 305127" }).click();
+  await picker.getByRole("button", { name: "exec 204620" }).click();
+  await picker.getByText("1 match so far, latest 305132").waitFor();
+  await picker.getByRole("textbox", { name: "Name of exec" }).fill("executable");
+  await shot("picker");
+  await picker.getByRole("button", { name: "Add chart" }).click();
+  await legendIs(["8bit 305132", "executable 204620"]);
+  for (let n = 1; n < 30; n++) {
+    await say(0, heap(n * n * 20));
+    await page.waitForTimeout(30);
+  }
+  await legendIs(["8bit 288312", "executable 204620"]);
+  await shot("plot-heap");
+
+  // Dragging zooms in, and new values do not move the view.
+  const box = await pane(0).locator(".u-over").boundingBox();
+  await page.mouse.move(box.x + 200, box.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 500, box.y + 100, { steps: 4 });
+  await page.mouse.up();
+  await button(0, "Reset zoom").waitFor();
+  await say(0, heap(0));
+  await page.waitForTimeout(200);
+  await shot("plot-zoom");
+  await button(0, "Reset zoom").click();
+  await until(async () => (await button(0, "Reset zoom").count()) === 0, "the zoom stayed");
+
+  await button(0, "Show executable").click();
+  assert.equal(await button(0, "Show executable").getAttribute("aria-pressed"), "false");
+  await shot("plot-hidden");
+  await button(0, "Remove executable").click();
+  await legendIs(["8bit 305132"]);
+
+  // The other view and a new visit bring the same values back.
+  await pane(0).getByRole("tab", { name: "Terminal" }).click();
+  await pane(0).getByRole("tab", { name: "Plotter" }).click();
+  await legendIs(["8bit 305132"]);
+  await page.reload();
+  await open(0, 0);
+  await pane(0).getByRole("tab", { name: "Plotter" }).click();
+  await pane(0).getByText("No values yet").waitFor();
+  await say(0, heap(2));
+  await legendIs(["8bit 305130"]);
+  await shot("plot-one");
+
+  // A value for the x axis cannot share a chart with the time.
+  await add();
+  await line.fill("sweep v=1.5 i=20");
+  await picker.getByRole("button", { name: "i 20" }).click();
+  await picker.getByRole("combobox", { name: "X axis" }).click();
+  await page.getByRole("option", { name: "v (1.5)" }).click();
+  await picker.getByText("Any line with v= and i=").or(picker.getByText("Any line with i= and v=")).click();
+  await picker.getByText("No matches yet").waitFor();
+  await shot("picker-xy");
+  await picker.getByText("gets its own chart").waitFor();
+  await picker.getByRole("button", { name: "Add chart" }).click();
+  for (let n = 0; n < 40; n++) await say(0, `sweep v=${((n * 7) % 40) / 10} i=${((n * 7) % 40) ** 2}\r\n`);
+  await pane(0).getByRole("region", { name: "Chart 2" }).getByText("1089").waitFor();
+  await legendIs(["8bit 305130"]);
+  await shot("plot-xy");
+  assert.deepEqual(problems, []);
+});
+
+test("charts of one port share their times, and come and go", async () => {
+  const chart = (n) => pane(0).getByRole("region", { name: `Chart ${n}`, exact: true });
+  const count = async () => pane(0).getByRole("region", { name: /^Chart \d$/ }).count();
+  const picker = page.getByRole("dialog");
+  const line = page.getByRole("textbox", { name: "Paste a log line" });
+  const add = async (name, text, value) => {
+    await name.click();
+    await line.fill(text);
+    await picker.getByRole("button", { name: value }).click();
+    await picker.getByRole("button", { name: /^Add/ }).click();
+  };
+  const time = (n) => chart(n).getByText(/^\d\d:\d\d:\d\d\.\d{3}$/);
+  let n = 0;
+  const talk = async (times) => {
+    for (let i = 0; i < times; i++, n++) {
+      await say(0, `temp:${24 + Math.sin(n / 5)}\r\nheap: free=${300_000 - n * 900} bytes\r\n`);
+      if (n % 2) await say(0, `motor: at speed=${(n % 20) * 70} rpm\r\n`);
+      await page.waitForTimeout(15);
+    }
+  };
+
+  await open(0, 0);
+  await pane(0).getByRole("tab", { name: "Plotter" }).click();
+  await talk(10);
+  assert.equal(await count(), 0, "it plotted without being asked to");
+  await add(button(0, "New chart"), "temp:24", "temp 24");
+  await chart(1).getByText("temp").waitFor();
+
+  // The picker opens in the same place from every button, and stays there as it grows.
+  const place = async (name) => {
+    await name.click();
+    const { x, y, width } = await picker.boundingBox();
+    await line.fill("heap: free=1 bytes");
+    await picker.getByRole("button", { name: "free 1" }).click();
+    await picker.getByRole("button", { name: /^Add/ }).waitFor();
+    const grown = await picker.boundingBox();
+    assert.deepEqual([grown.x, grown.y, grown.width], [x, y, width], "the picker moved");
+    await shot(`picker-modal-${page.viewportSize().width}`);
+    await picker.getByRole("button", { name: "Close" }).click();
+    await until(async () => (await picker.count()) === 0, "the picker stayed open");
+    return [x, y, width];
+  };
+  const placed = await place(button(0, "New chart"));
+  await page.setViewportSize({ width: 400, height: 500 });
+  await place(button(0, "New chart"));
+  const small = await page.evaluate(() => document.documentElement.scrollWidth);
+  assert.ok(small <= 400, "the page scrolls sideways");
+  await page.setViewportSize({ width: 1280, height: 760 });
+
+  await add(button(0, "New chart"), "heap: free=1 bytes", "free 1");
+  await chart(2).getByText("free").waitFor();
+  assert.deepEqual(await place(chart(2).getByRole("button", { name: "Add values" })), placed);
+  await chart(1).getByText("temp").waitFor();
+  await add(button(0, "New chart"), "motor: at speed=1 rpm", "speed 1");
+  await chart(3).getByText("speed").waitFor();
+  await talk(40);
+  await page.waitForTimeout(200);
+  await shot("charts");
+
+  // A name can be typed in place. It must not restart the chart, and an empty one is fine.
+  const names = () => pane(0).getByRole("textbox", { name: "Chart name" });
+  await pane(0).locator("canvas").nth(1).evaluate((canvas) => (canvas.dataset.kept = "yes"));
+  await names().nth(1).fill("Free heap");
+  await names().nth(1).press("Enter");
+  await pane(0).getByRole("region", { name: "Free heap" }).waitFor();
+  assert.equal(await pane(0).locator("canvas[data-kept]").count(), 1, "renaming rebuilt the chart");
+  await shot("chart-names");
+  await names().nth(1).fill("");
+  await chart(2).waitFor();
+
+  const areas = async () => {
+    const boxes = [];
+    for (const i of [1, 2, 3]) boxes.push(await chart(i).locator(".u-over").boundingBox());
+    return boxes;
+  };
+  const [first, ...others] = await areas();
+  for (const box of others) {
+    assert.ok(Math.abs(box.x - first.x) < 1 && Math.abs(box.width - first.width) < 1, "the time axes are not aligned");
+  }
+
+  // Pointing at one chart shows the same time in each.
+  await page.mouse.move(first.x + first.width / 2, first.y + 20);
+  await time(3).waitFor();
+  const cursorsAgree = async () => {
+    const lines = await pane(0).locator(".u-cursor-x").evaluateAll((all) => all.map((e) => e.getBoundingClientRect().x));
+    assert.ok(Math.max(...lines) - Math.min(...lines) < 1.5, `the cursors differ: ${lines}`);
+  };
+  await cursorsAgree();
+  await shot("charts-point");
+
+  // Zooming in one chart zooms all, also when another one resets it.
+  await page.mouse.down();
+  await page.mouse.move(first.x + first.width / 2 + 150, first.y + 20, { steps: 4 });
+  await page.mouse.up();
+  await until(async () => (await button(0, "Reset zoom").count()) === 3, "not every chart zoomed");
+  await page.waitForTimeout(100);
+  await cursorsAgree();
+  await shot("charts-zoom");
+  await page.mouse.move(5, 300);
+  await until(async () => (await time(1).count()) + (await time(3).count()) === 0, "the time stayed");
+  await chart(3).getByRole("button", { name: "Reset zoom" }).click();
+  await until(async () => (await button(0, "Reset zoom").count()) === 0, "a chart stayed zoomed");
+
+  await names().nth(0).fill("Climate");
+  await page.reload();
+  await open(0, 0);
+  await pane(0).getByRole("tab", { name: "Plotter" }).click();
+  await until(async () => (await names().count()) === 3, "the charts are gone");
+  assert.equal(await names().nth(0).inputValue(), "Climate");
+  await names().nth(0).fill("");
+  assert.equal(await count(), 3);
+  await talk(5);
+  await chart(3).getByText("speed").waitFor();
+
+  await chart(3).getByRole("button", { name: "Remove speed" }).click();
+  await until(async () => (await count()) === 2, "an empty chart stayed");
+  await button(0, "New chart").click();
+  await line.fill("heap: free=1 bytes");
+  await picker.getByRole("button", { name: "free 1" }).click();
+  await picker.getByRole("textbox", { name: "Chart name" }).fill(" Memory ");
+  await shot("picker-name");
+  await picker.getByRole("button", { name: "Add chart" }).click();
+  await pane(0).getByRole("region", { name: "Memory" }).getByRole("button", { name: "Remove chart" }).click();
+  await until(async () => (await names().count()) === 2, "the named chart stayed");
+  for (let i = 3; i <= 6; i++) {
+    await add(button(0, "New chart"), "heap: free=1 bytes", "free 1");
+    await until(async () => (await count()) === i, `no chart ${i}`);
+  }
+  await shot("charts-six");
+  await button(0, "New chart").click();
+  await line.fill("heap: free=1 bytes");
+  await picker.getByRole("button", { name: "free 1" }).click();
+  await picker.getByText("no room for another chart").waitFor();
+  assert.ok(await picker.getByRole("button", { name: "Add chart" }).isDisabled());
+  await page.keyboard.press("Escape");
+  while ((await count()) > 0) {
+    const before = await count();
+    await chart(1).getByRole("button", { name: "Remove chart" }).click();
+    await until(async () => (await count()) === before - 1, "the chart stayed");
+  }
+  await pane(0).getByText("Nothing is plotted yet").waitFor();
   assert.deepEqual(problems, []);
 });
 
@@ -368,6 +618,8 @@ test("every control names itself in the same kind of tooltip", async () => {
   assert.equal(await tip.count(), 0);
   await button(0, "Split right").click();
   await page.setViewportSize({ width: 800, height: 760 });
+  // The panes take their new size a moment later, which leaves only an icon.
+  await until(async () => (await button(0, "Disconnect").boundingBox()).width < 50, "the button kept its text");
   await hint(button(0, "Disconnect"), "Disconnect", "below");
   await hint(button(0, "Send"), "Send", "above");
   await hint(page.getByRole("separator"), "Drag to resize, double-click for equal sizes");

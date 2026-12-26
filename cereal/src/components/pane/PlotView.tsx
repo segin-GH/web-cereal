@@ -1,53 +1,60 @@
-import { useEffect, useRef, useState } from "react";
-import type { SerialLog } from "@/serial/log";
-import { formatValue, PlotRenderer, seriesColor, type Legend } from "./plot-renderer";
+import { useState } from "react";
+import "uplot/dist/uPlot.min.css";
+import { useStore } from "@/lib/store";
+import { newChart, type PlotChart, type PlotValue } from "@/serial/plot-rules";
+import type { SerialSession } from "@/serial/session";
+import { savePlot } from "@/workspace/port-settings";
+import { ChartView } from "./ChartView";
+import { PlotGroup } from "./plot-group";
+import { ValuePicker } from "./ValuePicker";
 
-export function PlotView({ log, paused }: { log: SerialLog; paused: boolean }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const renderer = useRef<PlotRenderer | null>(null);
-  const [legend, setLegend] = useState<Legend>({ names: [], values: [], ago: null });
+export const MAX_CHARTS = 6;
 
-  useEffect(() => {
-    const plot = new PlotRenderer(canvas.current!, log, setLegend);
-    renderer.current = plot;
-    return () => plot.dispose();
-  }, [log]);
+/** The charts of a port, one above the other on the same time axis. */
+export function PlotView({ session, paused }: { session: SerialSession; paused: boolean }) {
+  const { charts } = useStore(session.plot);
+  const [group] = useState(() => new PlotGroup());
+  const full = charts.length >= MAX_CHARTS;
 
-  useEffect(() => renderer.current?.pause(paused), [log, paused]);
+  function save(next: PlotChart[]) {
+    session.plot.set({ charts: next });
+    savePlot(session.state.get().port, next);
+  }
 
-  const { names, values, ago } = legend;
-  const empty = names.length === 0;
+  const append = (values: PlotValue[], name: string) => save([...charts, newChart(values, name)]);
+  const change = (chart: PlotChart, part: Partial<PlotChart>) =>
+    save(charts.map((one) => (one === chart ? { ...one, ...part } : one)));
+
+  const add = <ValuePicker label="New chart" log={session.log} chosen={[]} full={full} onAppend={append} />;
+
+  if (charts.length === 0) {
+    return (
+      <div className="absolute inset-0 grid place-content-center gap-3 p-5 text-center text-sm">
+        <p className="text-muted-foreground">Nothing is plotted yet. Choose the values to draw from a log line.</p>
+        <div>{add}</div>
+      </div>
+    );
+  }
 
   return (
-    <div className="absolute inset-0 flex flex-col p-3 text-sm">
-      <ul className="flex min-h-7 flex-wrap gap-x-5 gap-y-1 pb-2 tabular-nums">
-        {names.map((name, i) => (
-          <li key={name} className="flex items-center gap-2">
-            <span className="h-0.5 w-4 rounded" style={{ background: seriesColor(i) }} />
-            <span className="text-muted-foreground">{name}</span>
-            <span>{formatValue(values[i])}</span>
-          </li>
-        ))}
-        {!empty && (
-          <li className="ml-auto text-muted-foreground">{ago === null ? "Latest" : `${ago} samples ago`}</li>
-        )}
-      </ul>
-      <div className="relative min-h-0 flex-1">
-        <canvas
-          ref={canvas}
-          role="img"
-          aria-label={empty ? "Empty line chart" : `Line chart of ${names.join(", ")}`}
-          className="absolute inset-0 size-full"
-          onPointerMove={(e) => renderer.current?.hover(e.nativeEvent.offsetX)}
-          onPointerLeave={() => renderer.current?.hover(null)}
+    <div className="absolute inset-0 flex flex-col overflow-y-auto text-sm">
+      {charts.map((chart, i) => (
+        <ChartView
+          key={chart.id}
+          name={chart.name}
+          placeholder={`Chart ${i + 1}`}
+          log={session.log}
+          group={group}
+          chosen={chart.values}
+          paused={paused}
+          full={full}
+          onRename={(name) => change(chart, { name })}
+          onChoose={(values) => change(chart, { values })}
+          onAppend={append}
+          onRemove={() => save(charts.filter((one) => one !== chart))}
         />
-      </div>
-      {empty && (
-        <div className="absolute inset-0 grid place-content-center gap-3 bg-card p-5 text-center text-muted-foreground">
-          <p>Nothing to plot yet. Print lines of values from your board, such as:</p>
-          <code className="font-mono text-foreground">temp:21.5 humidity:40</code>
-        </div>
-      )}
+      ))}
+      <div className="flex shrink-0 justify-center border-t p-1.5">{add}</div>
     </div>
   );
 }

@@ -18,6 +18,8 @@ npm start
 
 Open the address that Vite prints and press **Connect** next to your board. The first time, the browser asks you to confirm it. Web Serial works only on `localhost` or an `https` address.
 
+Connecting restarts the board, so the output starts from boot. To attach to a running board without disturbing it, turn off **Restart on connect** in the pane's settings. A board that comes back by itself, or a new baud rate, never causes a restart.
+
 On Linux, the list shows names such as `ttyUSB0` and `ttyACM0`. A browser hides these from web pages, so the local server started by `npm start` or `npm run dev` reads them. Elsewhere, the app shows USB IDs instead.
 
 On Linux, your user needs permission to open serial ports. On Debian and Ubuntu, run `sudo usermod -aG dialout $USER`, then log out and back in.
@@ -28,13 +30,17 @@ Use the split buttons in a pane to open up to 8 panes. Each pane shows its own p
 
 ### Plotter
 
-The plotter draws lines that contain only values, with or without an ESP-IDF log prefix:
+The plotter draws nothing until you choose what. Press **New chart** and paste a log line, or choose a recent one. Click the numbers to plot, such as `8bit` and `exec` here:
 
 ```text
-temp:21.5 humidity:40
-21.5,40
-I (812) imu: x:0.12 y:-0.30 z:0.98
+before q32 init heap: 8bit=305132 bytes, 32bit=382128 bytes, exec=204620 bytes
 ```
+
+The chart then follows that message, or any line with the same labels. Values are drawn over time, or against another number of the same line as dots. A chart holds up to 8 values and the newest 5000 samples, and your choice is remembered for each kind of device. Drag across the chart to zoom in, double-click to zoom out, and click a name to hide its line.
+
+A plotter holds up to 6 charts, one above the other. Click the name above a chart to change it. Each has its own Y axis, so a temperature and a heap size both stay readable. Charts over time share their times: pointing at or zooming one does the same in the others. If one has fast data, all start where its newest 5000 samples do.
+
+To learn the plotter with a real board, follow the lessons in the [ESP32 plotter demo](examples/esp32-plotter-demo/README.md). The [fast demo](examples/esp32-fast-demo/README.md) then shows signals with hundreds of values per second.
 
 ### Development
 

@@ -9,7 +9,7 @@ import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import type { PortOptions, SerialSession, Status } from "@/serial/session";
 import { workspace } from "@/workspace";
-import { saveOptions } from "@/workspace/port-settings";
+import { saveOptions, saveRestart } from "@/workspace/port-settings";
 import type { View } from "@/workspace/workspace";
 import { Hint } from "./Hint";
 import { IconButton } from "./IconButton";
@@ -45,7 +45,7 @@ type Props = {
 
 /** One row for the port and its output. */
 export function ConnectionBar({ paneId, session, view, options, onChange, onSave, hasOutput }: Props) {
-  const { port, device, status, options: portOptions } = useStore(session.state);
+  const { port, device, status, restart, options: portOptions } = useStore(session.state);
   const busy = status === "opening";
   const active = status === "open" || status === "waiting";
   const { text, dot } = STATUS[status];
@@ -53,6 +53,11 @@ export function ConnectionBar({ paneId, session, view, options, onChange, onSave
   function changePort(change: Partial<PortOptions>) {
     void session.setOptions(change);
     saveOptions(port, session.state.get().options);
+  }
+
+  function changeRestart(next: boolean) {
+    session.state.set({ restart: next });
+    saveRestart(port, next);
   }
 
   return (
@@ -99,11 +104,13 @@ export function ConnectionBar({ paneId, session, view, options, onChange, onSave
           <PopoverContent align="end" className="w-72 gap-1 p-2">
             {view === "terminal" && (
               <Group title="Display">
-                <DisplaySwitch label="Timestamps" checked={options.timestamps} onChange={(timestamps) => onChange({ timestamps })} />
-                <DisplaySwitch label="Show sent commands" checked={options.showSent} onChange={(showSent) => onChange({ showSent })} />
+                <LabeledSwitch label="Timestamps" checked={options.timestamps} onChange={(timestamps) => onChange({ timestamps })} />
+                <LabeledSwitch label="Show sent commands" checked={options.showSent} onChange={(showSent) => onChange({ showSent })} />
               </Group>
             )}
-            <PortSettings options={portOptions} onChange={changePort} />
+            <PortSettings options={portOptions} onChange={changePort}>
+              <LabeledSwitch label="Restart on connect" checked={restart} onChange={changeRestart} />
+            </PortSettings>
             <Button variant="outline" disabled={!hasOutput} onClick={onSave} className="mt-1">
               <DownloadIcon /> Save log
             </Button>
@@ -119,16 +126,21 @@ export function ConnectionBar({ paneId, session, view, options, onChange, onSave
           onClick={() => (active ? session.disconnect() : session.connect())}
         >
           {active ? <UnplugIcon className="@lg:hidden" /> : <UsbIcon className="@lg:hidden" />}
-          <span className="@max-lg:hidden">{active ? "Disconnect" : "Connect"}</span>
+          {/* Both words share one place, so the button is always as wide as the longer one. */}
+          <span className="grid justify-items-center *:col-start-1 *:row-start-1 @max-lg:hidden">
+            <span className={cn(active && "invisible")}>Connect</span>
+            <span className={cn(!active && "invisible")}>Disconnect</span>
+          </span>
         </Button>
       </Hint>
     </div>
   );
 }
 
-function PortSettings({ options, onChange }: {
+function PortSettings({ options, onChange, children }: {
   options: PortOptions;
   onChange: (change: Partial<PortOptions>) => void;
+  children: ReactNode;
 }) {
   return (
     <Group title="Port">
@@ -171,6 +183,7 @@ function PortSettings({ options, onChange }: {
           onChange={(flowControl) => onChange({ flowControl })}
         />
       </Setting>
+      {children}
     </Group>
   );
 }
@@ -193,7 +206,7 @@ function Setting({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function DisplaySwitch({ label, checked, onChange }: {
+function LabeledSwitch({ label, checked, onChange }: {
   label: string;
   checked: boolean;
   onChange: (checked: boolean) => void;

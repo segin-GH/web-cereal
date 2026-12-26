@@ -191,3 +191,12 @@ body,
   opacity: 1;
   pointer-events: auto;
 }
+
+/* uPlot is made for a light page. */
+.uplot .u-cursor-x {
+  border-right: 1px solid var(--muted-foreground);
+}
+
+.uplot .u-select {
+  background: rgb(255 255 255 / 10%);
+}

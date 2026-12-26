@@ -16,7 +16,8 @@ const CASES = [
   { name: "1 terminal, 115200", ports: 1, rate: USUAL },
   { name: "4 terminals, 115200", ports: 4, rate: USUAL },
   { name: "1 terminal, 921600", ports: 1, rate: FAST },
-  { name: "terminal + plotter, 921600", ports: 1, rate: FAST, plotter: true },
+  { name: "terminal + plotter, 921600", ports: 1, rate: FAST, plotter: true, charts: 1 },
+  { name: "terminal + 4 charts, 921600", ports: 1, rate: FAST, plotter: true, charts: 4 },
   { name: "2 terminals, 921600", ports: 2, rate: FAST },
   { name: "4 terminals, 921600", ports: 4, rate: FAST },
   { name: "8 terminals, 921600", ports: 8, rate: FAST },
@@ -31,10 +32,16 @@ async function cpuTime() {
   return processInfo.reduce((sum, one) => sum + one.cpuTime, 0);
 }
 
-async function measure({ name, ports, rate, plotter }) {
+async function measure({ name, ports, rate, plotter, charts = 0 }) {
   const page = await app.context.newPage();
   page.setDefaultTimeout(10_000);
   await page.goto(app.url);
+  await page.evaluate((n) => {
+    const number = "([-+]?\\d+(?:\\.\\d+)?)";
+    const values = ["x", "y", "z"].map((name) => ({ name, pattern: `\\b${name}:${number}`, x: null }));
+    localStorage.clear();
+    if (n) localStorage.setItem("cereal.plot.12346.4097", JSON.stringify(Array(n).fill(values)));
+  }, charts);
   await page.evaluate((n) => {
     for (let i = 0; i < n; i++) window.fake.add();
   }, ports);

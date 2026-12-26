@@ -89,7 +89,7 @@ function SessionPane({ pane, session }: { pane: Pane; session: SerialSession }) 
           {pane.view === "terminal" ? (
             <TerminalView session={session} options={options} enter={LINE_ENDINGS[lineEnding].text} />
           ) : (
-            <PlotView log={session.log} paused={options.paused} />
+            <PlotView session={session} paused={options.paused} />
           )}
         </div>
         {hasCommands && (
