@@ -66,17 +66,15 @@ export function ChartView({ label, log, group, chosen, paused, full, onChoose, o
                 <span className={cn("truncate text-muted-foreground", hidden && "line-through")}>{name}</span>
                 <span>{formatValue(value)}</span>
               </button>
-              {chosen.length > 0 && (
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`Remove ${name}`}
-                  className="text-muted-foreground"
-                  onClick={() => remove(name)}
-                >
-                  <XIcon />
-                </Button>
-              )}
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={`Remove ${name}`}
+                className="text-muted-foreground"
+                onClick={() => remove(name)}
+              >
+                <XIcon />
+              </Button>
             </li>
           ))}
         </ul>
@@ -87,17 +85,14 @@ export function ChartView({ label, log, group, chosen, paused, full, onChoose, o
               Reset zoom
             </Button>
           )}
-          {/* An automatic chart finds its own values. */}
-          {chosen.length > 0 && (
-            <ValuePicker
-              label="Add values"
-              log={log}
-              chosen={chosen}
-              full={full}
-              onChoose={onChoose}
-              onAppend={onAppend}
-            />
-          )}
+          <ValuePicker
+            label="Add values"
+            log={log}
+            chosen={chosen}
+            full={full}
+            onChoose={onChoose}
+            onAppend={onAppend}
+          />
           <IconButton label="Remove chart" icon={Trash2Icon} onClick={onRemove} />
         </div>
       </div>
@@ -110,14 +105,7 @@ export function ChartView({ label, log, group, chosen, paused, full, onChoose, o
         />
         {empty && (
           <div className="absolute inset-0 grid place-content-center gap-3 bg-card p-5 text-center text-muted-foreground">
-            {chosen.length > 0 ? (
-              <p>No values yet. The chart starts when a matching line arrives.</p>
-            ) : (
-              <>
-                <p>No values yet. The chart starts when a line holds only values, such as:</p>
-                <code className="font-mono text-foreground">temp:21.5 humidity:40</code>
-              </>
-            )}
+            <p>No values yet. The chart starts when a matching line arrives.</p>
           </div>
         )}
       </div>

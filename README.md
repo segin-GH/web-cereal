@@ -38,14 +38,6 @@ The chart then follows that message, or any line with the same labels. Values ar
 
 A plotter holds up to 6 charts, one above the other. Each has its own Y axis, so a temperature and a heap size both stay readable. Charts over time share their times: pointing at or zooming one does the same in the others. If one has fast data, all start where its newest 5000 samples do.
 
-**Plot automatically** adds a chart for lines that contain only values, with or without an ESP-IDF log prefix:
-
-```text
-temp:21.5 humidity:40
-21.5,40
-I (812) imu: x:0.12 y:-0.30 z:0.98
-```
-
 To learn the plotter with a real board, follow the lessons in the [ESP32 plotter demo](examples/esp32-plotter-demo/README.md). The [fast demo](examples/esp32-fast-demo/README.md) then shows signals with hundreds of values per second.
 
 ### Development

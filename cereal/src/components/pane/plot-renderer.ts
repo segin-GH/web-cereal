@@ -51,8 +51,6 @@ export class PlotRenderer {
   #onLegend: (legend: Legend) => void;
   #observer: ResizeObserver;
   #chart: uPlot | null = null;
-  /** The series the chart was made for. */
-  #names = "";
   #hidden = new Set<string>();
   /** What an x axis of values is zoomed to. The group zooms the time. */
   #zoom: Range | null = null;
@@ -135,13 +133,6 @@ export class PlotRenderer {
     this.#updateLegend();
     if (this.#width <= 0 || this.#height <= 0) return;
     const { x, values } = this.#data.samples();
-    const names = JSON.stringify(this.#data.series.map((one) => one.name));
-    if (names !== this.#names) {
-      this.#names = names;
-      this.#chart?.destroy();
-      this.#chart = null;
-    }
-    if (this.#data.series.length === 0) return;
     if (!this.#chart) {
       this.#chart = new uPlot(this.#options(), [x, ...values], this.#container);
     } else {

@@ -16,7 +16,7 @@ const CASES = [
   { name: "1 terminal, 115200", ports: 1, rate: USUAL },
   { name: "4 terminals, 115200", ports: 4, rate: USUAL },
   { name: "1 terminal, 921600", ports: 1, rate: FAST },
-  { name: "terminal + plotter, 921600", ports: 1, rate: FAST, plotter: true },
+  { name: "terminal + plotter, 921600", ports: 1, rate: FAST, plotter: true, charts: 1 },
   { name: "terminal + 4 charts, 921600", ports: 1, rate: FAST, plotter: true, charts: 4 },
   { name: "2 terminals, 921600", ports: 2, rate: FAST },
   { name: "4 terminals, 921600", ports: 4, rate: FAST },
@@ -56,7 +56,6 @@ async function measure({ name, ports, rate, plotter, charts = 0 }) {
   if (plotter) {
     await split(0);
     await sections.nth(1).getByRole("button", { name: "Plotter" }).click();
-    if (!charts) await sections.nth(1).getByRole("button", { name: "Plot automatically" }).click();
   }
 
   const cdp = await app.context.newCDPSession(page);

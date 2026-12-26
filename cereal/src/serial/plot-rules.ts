@@ -9,24 +9,17 @@ export type PlotValue = {
   x: { name: string; pattern: string } | null;
 };
 
-/** One chart of a plotter. Without values, it draws lines that hold only values. */
+/** One chart of a plotter, with at least one value. */
 export type PlotChart = { id: number; values: PlotValue[] };
 
-const AUTOMATIC = "auto";
 let lastId = 0;
-export const newChart = (values: PlotValue[] = []): PlotChart => ({ id: ++lastId, values });
-
-/** The charts as they are stored. */
-export const packCharts = (charts: PlotChart[]) =>
-  charts.map(({ values }) => (values.length > 0 ? values : AUTOMATIC));
+export const newChart = (values: PlotValue[]): PlotChart => ({ id: ++lastId, values });
 
 /** Reads the charts from storage. The first version stored the values of its only chart. */
 export function readCharts(saved: unknown): PlotChart[] {
   if (!Array.isArray(saved)) return [];
   const lists: unknown[] = isPlotValue(saved[0]) ? [saved] : saved;
   return lists.flatMap((list) => {
-    if (list === AUTOMATIC) return [newChart()];
-    // An empty list is from a version that plotted without being asked to.
     const values = Array.isArray(list) ? list.filter(isPlotValue) : [];
     return values.length > 0 ? [newChart(values)] : [];
   });

@@ -1,4 +1,4 @@
-import { packCharts, readCharts, type PlotChart } from "@/serial/plot-rules";
+import { readCharts, type PlotChart } from "@/serial/plot-rules";
 import { DEFAULT_OPTIONS, type PortOptions } from "@/serial/session";
 
 const LAST_USED = "cereal.port-options";
@@ -41,7 +41,7 @@ export function loadPlot(port: SerialPort): PlotChart[] {
 
 export function savePlot(port: SerialPort, charts: PlotChart[]) {
   try {
-    localStorage.setItem(key(port, PLOT), JSON.stringify(packCharts(charts)));
+    localStorage.setItem(key(port, PLOT), JSON.stringify(charts.map((one) => one.values)));
   } catch {
     // As above, they then last until the page closes.
   }

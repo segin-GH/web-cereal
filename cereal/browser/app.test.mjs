@@ -142,7 +142,10 @@ test("two ports side by side, and a plotter next to its terminal", async () => {
 
   await button(0, "Split down").click();
   await pane(2).getByRole("button", { name: "Plotter" }).first().click();
-  await button(2, "Plot automatically").click();
+  await button(2, "New chart").click();
+  await page.getByRole("textbox", { name: "Paste a log line" }).fill("imu: x:0.1 y:0.2 z:0.3");
+  for (const name of ["x 0.1", "y 0.2", "z 0.3"]) await page.getByRole("dialog").getByRole("button", { name }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Add chart" }).click();
   const stop = await page.evaluateHandle(() => window.fake.stream(20_000, 64));
   await pane(2).getByText("Latest").waitFor();
   await page.waitForTimeout(1500);
@@ -283,10 +286,8 @@ test("charts of one port share their times, and come and go", async () => {
   await pane(0).getByRole("tab", { name: "Plotter" }).click();
   await talk(10);
   assert.equal(await count(), 0, "it plotted without being asked to");
-  await button(0, "Plot automatically").click();
+  await add(button(0, "New chart"), "temp:24", "temp 24");
   await chart(1).getByText("temp").waitFor();
-  assert.equal(await button(0, "Add values").count(), 0);
-  assert.equal(await button(0, "Plot automatically").count(), 0);
 
   // The picker opens in the same place from every button, and stays there as it grows.
   const place = async (name) => {
@@ -309,7 +310,6 @@ test("charts of one port share their times, and come and go", async () => {
   assert.ok(small <= 400, "the page scrolls sideways");
   await page.setViewportSize({ width: 1280, height: 760 });
 
-  // Values that are plotted by themselves stay when others are added.
   await add(button(0, "New chart"), "heap: free=1 bytes", "free 1");
   await chart(2).getByText("free").waitFor();
   assert.deepEqual(await place(chart(2).getByRole("button", { name: "Add values" })), placed);

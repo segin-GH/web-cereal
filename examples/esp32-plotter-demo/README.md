@@ -25,9 +25,9 @@ W (322) radio: signal is -67 dBm, still connected
 
 Your heap numbers will differ.
 
-## Lesson 1: plot without choosing values
+## Lesson 1: two values from one line
 
-Open the **Plotter** tab. It is empty at first. Press **Plot automatically**, and `temp` and `humidity` are drawn, because their line holds only `name:value` pairs.
+Open the **Plotter** tab. It is empty at first. Press **New chart** and choose the recent line that starts with `temp`, or paste one from the terminal. Click both numbers, then press **Add chart**.
 
 - Point at the chart to read the values at that moment.
 - Drag across it to zoom in. Double-click to go back.
@@ -35,14 +35,14 @@ Open the **Plotter** tab. It is empty at first. Press **Plot automatically**, an
 
 ## Lesson 2: pick numbers from a sentence
 
-The heap lines hold other words too, so Cereal needs to know which numbers you want.
+The heap lines hold other words and more numbers. You choose only what you need.
 
 1. Press **New chart**.
 2. Click the recent line that starts with `app: before work heap`, or paste one from the terminal.
 3. Click the number after `8bit=`. Its name is filled in.
 4. Keep **This message** and press **Add chart**.
 
-The heap gets its own chart below the temperature, as the first one finds its values by itself. Point at one chart, and both show their values at that moment.
+The heap gets its own chart below the temperature. Point at one chart, and both show their values at that moment.
 
 The free memory falls in steps for 20 seconds, then jumps back up. The program leaks 2 KB each second and then frees it all. A real leak looks the same, but without the jump.
 
@@ -76,10 +76,7 @@ Press **New chart** and choose the `radio: signal is -67 dBm` line. Nothing like
 
 ## Print your own values
 
-| You print | What to do in Cereal |
-|---|---|
-| `printf("speed:%d current:%.2f\n", ...)` | Press **Plot automatically** |
-| `ESP_LOGI(TAG, "motor speed=%d rpm", ...)` | Add it once, then it is remembered for that kind of board |
+Any line with a number works, such as `ESP_LOGI(TAG, "motor speed=%d rpm", speed)`. Choose it once, and it is remembered for that kind of board.
 
 Give each value a label with `=` or `:`, and end each line with a line break. `ESP_LOGI` adds the line break itself. Values that you want to plot against each other belong in one line.
 

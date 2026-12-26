@@ -20,10 +20,8 @@ const TIME = -1;
 type Props = {
   label: string;
   log: SerialLog;
-  /** The values that the chart has now. */
+  /** The values that the chart has now. None for a new chart. */
   chosen: PlotValue[];
-  /** Whether the picked values must go to a chart of their own. */
-  separate?: boolean;
   /** Whether there is no room for another chart. */
   full: boolean;
   onChoose?: (values: PlotValue[]) => void;
@@ -70,7 +68,7 @@ function recentLines(log: SerialLog) {
   return [...found.values()];
 }
 
-function PickerForm({ log, chosen, separate, full, onChoose, onAppend }: Omit<Props, "label">) {
+function PickerForm({ log, chosen, full, onChoose, onAppend }: Omit<Props, "label">) {
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<number[]>([]);
   const [names, setNames] = useState<Record<number, string>>({});
@@ -98,7 +96,7 @@ function PickerForm({ log, chosen, separate, full, onChoose, onAppend }: Omit<Pr
   // One chart has one x axis: the time, or a value.
   const xName = values[0]?.x?.name ?? null;
   const differs = chosen.length > 0 && values.length > 0 && (chosen[0].x?.name ?? null) !== xName;
-  const apart = separate || differs;
+  const apart = chosen.length === 0 || differs;
   const kept = apart ? [] : chosen;
   const noRoom = apart && full;
   const tooMany = kept.length + picked.length > MAX_SERIES;

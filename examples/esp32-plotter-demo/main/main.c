@@ -14,7 +14,7 @@
 #define BLOCK_BYTES 2048
 #define WORK_BYTES 16384
 
-// Lesson 1: a line of only "name:value" pairs. Cereal plots it by itself.
+// Lesson 1: two values in one line.
 static void print_climate(int tick)
 {
     float t = tick * TICK_MS / 1000.0f;

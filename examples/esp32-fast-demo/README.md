@@ -19,7 +19,7 @@ Set the baud rate in Cereal to **921600**, not the usual 115200. At any other ra
 
 | Lines per second | Line | Try |
 |---|---|---|
-| 500 | `wave:0.482 noisy:0.731 smooth:0.455` | **Plot automatically** |
+| 500 | `wave:0.482 noisy:0.731 smooth:0.455` | **New chart**, then click all three numbers |
 | 100 | `motor: control target=1500 rpm, speed=1320 rpm` | **New chart**, then click both numbers |
 | 100 | `beam: point x=0.588 mm, y=0.951 mm` | Click `y`, and set **X axis** to `x` |
 | 50 | `timing: last pass took=276 us` | Click the number |
