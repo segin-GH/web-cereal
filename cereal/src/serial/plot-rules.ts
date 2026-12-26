@@ -9,6 +9,24 @@ export type PlotValue = {
   x: { name: string; pattern: string } | null;
 };
 
+/** One chart of a plotter. Without values, it draws lines that hold only values. */
+export type PlotChart = { id: number; values: PlotValue[] };
+
+let lastId = 0;
+export const newChart = (values: PlotValue[] = []): PlotChart => ({ id: ++lastId, values });
+
+/** Reads the charts from storage. The first version stored the values of its only chart. */
+export function readCharts(saved: unknown): PlotChart[] {
+  if (!Array.isArray(saved)) return [newChart()];
+  const lists: unknown[] = Array.isArray(saved[0]) ? saved : [saved];
+  const charts = lists.filter(Array.isArray).flatMap((list) => {
+    const values = list.filter(isPlotValue);
+    // Leaves out a chart that lost all of its values.
+    return values.length === 0 && list.length > 0 ? [] : [newChart(values)];
+  });
+  return charts.length > 0 ? charts : [newChart()];
+}
+
 /** A number in a pasted line that can be plotted. */
 export type FoundNumber = {
   start: number;

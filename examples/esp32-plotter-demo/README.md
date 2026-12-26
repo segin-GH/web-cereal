@@ -27,7 +27,7 @@ Your heap numbers will differ.
 
 ## Lesson 1: plot without choosing anything
 
-Open the **Plotter** tab. `temp` and `humidity` are drawn already, because their line holds only `name:value` pairs. This works until you add values yourself, and again after you remove them all.
+Open the **Plotter** tab. `temp` and `humidity` are drawn already, because their line holds only `name:value` pairs. A chart does this as long as you add no values to it.
 
 - Point at the chart to read the values at that moment.
 - Drag across it to zoom in. Double-click to go back.
@@ -40,7 +40,9 @@ The heap lines hold other words too, so Cereal needs to know which numbers you w
 1. Press **Add values**.
 2. Click the recent line that starts with `app: before work heap`, or paste one from the terminal.
 3. Click the number after `8bit=`. Its name is filled in.
-4. Keep **This message** and press **Add**.
+4. Keep **This message** and press **Add chart**.
+
+The heap gets its own chart below the temperature, because the first chart finds its values by itself. Point at one chart, and both show their values at that moment.
 
 The free memory falls in steps for 20 seconds, then jumps back up. The program leaks 2 KB each second and then frees it all. A real leak looks the same, but without the jump.
 
@@ -53,24 +55,24 @@ The program prints the heap before and after it does some work. The **Match** ch
 | **This message** | Only `before work heap: ...` |
 | **Any line with 8bit=** | Both the `before` and the `after` lines |
 
-Remove `8bit` with its ×, add it again with **Any line with 8bit=**, and the line becomes a zigzag. Each drop is the 16 KB that the work uses.
+Press **New chart** and add `8bit` again, now with **Any line with 8bit=**. In this chart, the line is a zigzag. Each drop is the 16 KB that the work uses.
 
-To compare the two moments instead, add `8bit` from the `before` line and from the `after` line, both with **This message**. Name them `before` and `after`.
+To compare the two moments in one chart, use **Add values** in the chart of lesson 2 to add `8bit` from the `after` line, with **This message**. Name it `after`.
 
 ## Lesson 4: X and Y
 
 Sometimes time does not matter, and you want to see how one value depends on another. Here, the current through a diode depends on its voltage.
 
-1. Press **Add values** and choose the line that starts with `diode: sweep`.
+1. Press **New chart** and choose the line that starts with `diode: sweep`.
 2. Click the number after `i=`.
 3. Set **X axis** to `v`.
-4. Press **Replace**. A chart has one X axis, so this cannot join the values over time.
+4. Press **Add chart**. This chart has its own X axis, so it does not follow the times of the others.
 
 The dots form a curve that is flat at first and then rises steeply. Both numbers must be in the same log line.
 
 ## Lesson 5: a number without a label
 
-Choose the `radio: signal is -67 dBm` line. Nothing like `rssi=` stands before the number, so Cereal suggests the word before it, `is`. Type a better name, such as `rssi`. Only **This message** is possible here.
+Press **New chart** and choose the `radio: signal is -67 dBm` line. Nothing like `rssi=` stands before the number, so Cereal suggests the word before it, `is`. Type a better name, such as `rssi`. Only **This message** is possible here.
 
 ## Print your own values
 

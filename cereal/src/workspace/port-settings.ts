@@ -1,4 +1,4 @@
-import { isPlotValue, type PlotValue } from "@/serial/plot-rules";
+import { readCharts, type PlotChart } from "@/serial/plot-rules";
 import { DEFAULT_OPTIONS, type PortOptions } from "@/serial/session";
 
 const LAST_USED = "cereal.port-options";
@@ -30,19 +30,18 @@ export function saveOptions(port: SerialPort, options: PortOptions) {
   }
 }
 
-/** The values to plot are remembered per kind of device. */
-export function loadPlot(port: SerialPort): PlotValue[] {
+/** The charts are remembered per kind of device. */
+export function loadPlot(port: SerialPort): PlotChart[] {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(key(port, PLOT)) ?? "[]");
-    return Array.isArray(saved) ? saved.filter(isPlotValue) : [];
+    return readCharts(JSON.parse(localStorage.getItem(key(port, PLOT)) ?? "[]"));
   } catch {
-    return [];
+    return readCharts([]);
   }
 }
 
-export function savePlot(port: SerialPort, values: PlotValue[]) {
+export function savePlot(port: SerialPort, charts: PlotChart[]) {
   try {
-    localStorage.setItem(key(port, PLOT), JSON.stringify(values));
+    localStorage.setItem(key(port, PLOT), JSON.stringify(charts.map((one) => one.values)));
   } catch {
     // As above, they then last until the page closes.
   }

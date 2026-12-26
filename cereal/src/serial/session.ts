@@ -1,7 +1,7 @@
 import { Store } from "@/lib/store";
 import type { Device } from "./devices";
 import { SerialLog } from "./log";
-import type { PlotValue } from "./plot-rules";
+import { newChart, type PlotChart } from "./plot-rules";
 
 export type PortOptions = Required<
   Pick<SerialOptions, "baudRate" | "dataBits" | "stopBits" | "parity" | "flowControl">
@@ -49,8 +49,8 @@ export class SerialSession {
   readonly state: Store<SessionState>;
   /** Apart from the state, because it changes five times a second. */
   readonly traffic = new Store({ rx: 0, tx: 0 });
-  /** What the plotter draws. Without values, it draws lines that hold only values. */
-  readonly plot = new Store<{ values: PlotValue[] }>({ values: [] });
+  /** What the plotter draws, from top to bottom. */
+  readonly plot = new Store<{ charts: PlotChart[] }>({ charts: [newChart()] });
 
   #reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   #writer: WritableStreamDefaultWriter<Uint8Array> | null = null;

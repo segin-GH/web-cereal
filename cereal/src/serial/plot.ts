@@ -94,6 +94,13 @@ export class PlotData {
     return Math.min(this.#x.length, MAX_SAMPLES);
   }
 
+  /** The oldest and newest x, and whether older samples were dropped. Only for times. */
+  get span() {
+    if (this.length === 0) return null;
+    const first = this.#x[this.#x.length - this.length];
+    return { first, last: this.#x[this.#x.length - 1], full: this.length === MAX_SAMPLES };
+  }
+
   /** The samples in x order: times in milliseconds, or the chosen x values. */
   samples(): { x: number[]; values: (number | null)[][] } {
     const x = this.#x.slice(-MAX_SAMPLES);

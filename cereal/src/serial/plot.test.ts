@@ -114,6 +114,16 @@ describe("PlotData", () => {
     expect(new PlotData(log).samples().x).toEqual([2000, 2000]);
   });
 
+  it("tells which times it holds, and whether it dropped some", () => {
+    const log = new SerialLog();
+    const plot = new PlotData(log);
+    expect(plot.span).toBeNull();
+    for (let i = 0; i < 3; i++) log.append("rx", bytes(`a:${i}\n`), 100 + i);
+    expect(plot.span).toEqual({ first: 100, last: 102, full: false });
+    for (let i = 3; i < MAX_SAMPLES + 10; i++) log.append("rx", bytes(`a:${i}\n`), 100 + i);
+    expect(plot.span).toEqual({ first: 110, last: MAX_SAMPLES + 109, full: true });
+  });
+
   it("sorts samples by a chosen x value", () => {
     const log = new SerialLog();
     log.append("rx", bytes("v=3 i=30\nv=1 i=10\nv=2 i=20\n"));

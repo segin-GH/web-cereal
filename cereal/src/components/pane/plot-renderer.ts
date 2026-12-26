@@ -3,8 +3,8 @@ import { formatTime } from "@/serial/format";
 import type { SerialLog } from "@/serial/log";
 import { MAX_SERIES, PlotData } from "@/serial/plot";
 import type { PlotValue } from "@/serial/plot-rules";
+import type { PlotGroup } from "./plot-group";
 
-const FRAME_MS = 1000 / 30;
 const LEGEND_MS = 100;
 /** Fewer samples than one per this many pixels are drawn as dots as well. */
 const DOT_SPACE = 10;
@@ -18,6 +18,8 @@ export type Legend = {
   zoomed: boolean;
 };
 
+export type Range = [min: number, max: number];
+
 export const NO_LEGEND: Legend = { series: [], at: null, zoomed: false };
 
 /** Whole numbers stay exact, and others lose their float noise. */
@@ -26,19 +28,23 @@ export const formatValue = (n: number | null) =>
 
 /** Labels for the time axis, as precise as the distance between them. */
 export function formatTicks(times: number[], step: number) {
-  return times.map((time) => formatTime(time).slice(0, step < 1000 ? 12 : step < 60_000 ? 8 : 5));
+  return times.map((time) => formatTime(Math.round(time)).slice(0, step < 1000 ? 12 : step < 60_000 ? 8 : 5));
 }
 
 /** One value still needs an axis with some length. */
-export function withRoom(min: number, max: number, room: number): [number, number] {
+export function withRoom(min: number, max: number, room: number): Range {
   return min === max ? [min - room, max + room] : [min, max];
 }
 
 /**
- * Draws a log's values with uPlot. It draws at most 30 times a second, only
- * after a change, and not at all while the browser tab is hidden.
+ * Draws one chart of a log's values with uPlot. Its group decides when, and
+ * which times to show.
  */
 export class PlotRenderer {
+  readonly byTime: boolean;
+  /** The room that the labels of the y axis need. */
+  axisWidth = 0;
+  #group: PlotGroup;
   #container: HTMLElement;
   #data: PlotData;
   #xName: string | null;
@@ -48,32 +54,41 @@ export class PlotRenderer {
   /** The series the chart was made for. */
   #names = "";
   #hidden = new Set<string>();
-  #zoomed = false;
+  /** What an x axis of values is zoomed to. The group zooms the time. */
+  #zoom: Range | null = null;
   #width = 0;
   #height = 0;
-  #frame = 0;
-  #lastDraw = 0;
   #lastLegend = 0;
   #legendTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
+    group: PlotGroup,
     container: HTMLElement,
     log: SerialLog,
     values: PlotValue[],
     onLegend: (legend: Legend) => void,
   ) {
+    this.#group = group;
     this.#container = container;
     this.#onLegend = onLegend;
     this.#xName = values.find((one) => one.x)?.x?.name ?? null;
-    this.#data = new PlotData(log, values, () => this.#schedule());
+    this.byTime = this.#xName === null;
+    this.#data = new PlotData(log, values, () => group.schedule());
     this.#observer = new ResizeObserver(([entry]) => {
       this.#width = Math.floor(entry.contentRect.width);
       this.#height = Math.floor(entry.contentRect.height);
       if (this.#chart) this.#chart.setSize({ width: this.#width, height: this.#height });
-      else this.#draw();
+      else group.schedule();
     });
     this.#observer.observe(container);
+    container.addEventListener("pointerenter", this.#enter);
+    container.addEventListener("pointerleave", this.#leave);
+    group.add(this);
     this.#updateLegend();
+  }
+
+  get span() {
+    return this.#data.span;
   }
 
   pause(paused: boolean) {
@@ -88,36 +103,41 @@ export class PlotRenderer {
   }
 
   resetZoom() {
-    this.#zoomed = false;
-    this.#draw();
-    this.#sendLegend();
+    this.#setZoom(null);
+  }
+
+  /** Tells the other charts which time is under the mouse. */
+  lead() {
+    const left = this.#chart?.cursor.left ?? -10;
+    this.#group.point(this, left < 0 ? null : this.#chart!.posToVal(left, "x"));
+  }
+
+  /** Shows the same time as the chart under the mouse, or no time. */
+  pointAt(time: number | null) {
+    const chart = this.#chart;
+    if (!chart) return;
+    const left = time === null ? -10 : chart.valToPos(time, "x");
+    chart.setCursor({ left, top: time === null ? -10 : 0 }, false);
+    this.#updateLegend();
   }
 
   dispose() {
+    this.#group.remove(this);
+    this.#container.removeEventListener("pointerenter", this.#enter);
+    this.#container.removeEventListener("pointerleave", this.#leave);
     this.#data.dispose();
     this.#observer.disconnect();
     this.#chart?.destroy();
-    cancelAnimationFrame(this.#frame);
     clearTimeout(this.#legendTimer);
   }
 
-  #schedule() {
-    this.#frame ||= requestAnimationFrame((now) => {
-      this.#frame = 0;
-      if (now - this.#lastDraw < FRAME_MS - 2) return this.#schedule();
-      this.#lastDraw = now;
-      this.#draw();
-    });
-  }
-
-  #draw() {
+  draw() {
     this.#updateLegend();
     if (this.#width <= 0 || this.#height <= 0) return;
     const { x, values } = this.#data.samples();
     const names = JSON.stringify(this.#data.series.map((one) => one.name));
     if (names !== this.#names) {
       this.#names = names;
-      this.#zoomed = false;
       this.#chart?.destroy();
       this.#chart = null;
     }
@@ -125,16 +145,29 @@ export class PlotRenderer {
     if (!this.#chart) {
       this.#chart = new uPlot(this.#options(), [x, ...values], this.#container);
     } else {
-      this.#chart.setData([x, ...values], !this.#zoomed);
-      if (this.#zoomed) this.#chart.redraw();
+      this.#chart.setData([x, ...values]);
     }
+  }
+
+  /** Lays the chart out again after the shared width of the y axes changed. */
+  align() {
+    this.#chart?.redraw(true, true);
+  }
+
+  #enter = () => this.#group.enter(this);
+  #leave = () => this.#group.leave(this);
+
+  #setZoom(range: Range | null) {
+    if (this.byTime) return this.#group.setZoom(range);
+    this.#zoom = range;
+    this.#group.schedule();
   }
 
   #options(): uPlot.Options {
     const style = getComputedStyle(this.#container);
     const color = (name: string) => style.getPropertyValue(name).trim();
     const colors = Array.from({ length: MAX_SERIES }, (_, i) => color(`--series-${i + 1}`));
-    const byTime = this.#xName === null;
+    const { byTime } = this;
     const axis: uPlot.Axis = {
       stroke: color("--muted-foreground"),
       font: `12px ${style.fontFamily}`,
@@ -152,13 +185,12 @@ export class PlotRenderer {
       scales: {
         x: {
           time: byTime,
-          range: (chart, min, max) => {
+          range: (_, min, max) => {
+            if (byTime) return this.#group.range() ?? [min, max];
+            if (this.#zoom) return this.#zoom;
             // An empty chart has no limits yet.
             if (min === null || max === null) return [null, null];
-            // For a single time, uPlot would show a whole day.
-            const all = chart.data[0];
-            if (all.length > 0 && all[0] === all[all.length - 1]) max = min = all[0];
-            return withRoom(min, max, byTime ? 500 : Math.abs(min) * 0.1 || 1);
+            return withRoom(min, max, Math.abs(min) * 0.1 || 1);
           },
         },
       },
@@ -179,8 +211,11 @@ export class PlotRenderer {
         {
           ...axis,
           values: (_, ticks) => ticks.map(formatValue),
-          // Wide enough for the longest label.
-          size: (_, labels) => Math.max(40, ...(labels ?? []).map((text) => text.length * 7.5 + 14)),
+          // Wide enough for the longest label of every chart, so that their times line up.
+          size: (_, labels) => {
+            this.axisWidth = Math.max(40, ...(labels ?? []).map((text) => text.length * 7.5 + 14));
+            return this.#group.axisWidth();
+          },
         },
       ],
       series: [
@@ -200,7 +235,7 @@ export class PlotRenderer {
       cursor: {
         y: false,
         hover: { skip: [null] },
-        drag: { x: true, y: false },
+        drag: { x: true, y: false, setScale: false },
         points: { size: 9, width: 2, stroke: color("--card"), fill: (_, i) => colors[i - 1] },
         bind: {
           dblclick: () => () => {
@@ -210,11 +245,19 @@ export class PlotRenderer {
         },
       },
       hooks: {
-        setCursor: [() => this.#updateLegend()],
+        setCursor: [
+          () => {
+            this.#updateLegend();
+            // It also runs while uPlot is still being made.
+            if (this.#chart) this.lead();
+          },
+        ],
         setSelect: [
           (chart) => {
-            if (chart.select.width > 0) this.#zoomed = true;
-            this.#updateLegend();
+            const { left, width } = chart.select;
+            if (width <= 0) return;
+            chart.setSelect({ left: 0, top: 0, width: 0, height: 0 }, false);
+            this.#setZoom([chart.posToVal(left, "x"), chart.posToVal(left + width, "x")]);
           },
         ],
       },
@@ -246,7 +289,7 @@ export class PlotRenderer {
         return { name, value: value ?? null, hidden: this.#hidden.has(name) };
       }),
       at: !hovers ? null : this.#xName === null ? formatTime(x) : `${this.#xName}: ${formatValue(x)}`,
-      zoomed: this.#zoomed,
+      zoomed: (this.byTime ? this.#group.zoom : this.#zoom) !== null,
     });
   }
 }

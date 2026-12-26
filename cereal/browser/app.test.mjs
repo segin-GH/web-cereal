@@ -173,7 +173,7 @@ test("two ports side by side, and a plotter next to its terminal", async () => {
 
 test("values picked from a pasted line are plotted and remembered", async () => {
   const heap = (n) => `I (${n}) app: before q32 init heap: 8bit=${305_132 - n} bytes, 32bit=${382_128 - n} bytes, exec=204620 bytes\r\n`;
-  const legend = () => pane(0).getByRole("list", { name: "Values" }).locator("li").allInnerTexts()
+  const legend = () => pane(0).getByRole("list", { name: "Values" }).first().locator("li").allInnerTexts()
     .then((all) => all.map((one) => one.replace(/\s+/g, " ").trim()));
   const legendIs = (expected) =>
     until(async () => (await legend()).join() === expected.join(), `the legend is not ${expected}`);
@@ -245,10 +245,113 @@ test("values picked from a pasted line are plotted and remembered", async () => 
   await picker.getByText("Any line with v= and i=").or(picker.getByText("Any line with i= and v=")).click();
   await picker.getByText("No matches yet").waitFor();
   await shot("picker-xy");
-  await picker.getByRole("button", { name: "Replace" }).click();
+  await picker.getByText("gets its own chart").waitFor();
+  await picker.getByRole("button", { name: "Add chart" }).click();
   for (let n = 0; n < 40; n++) await say(0, `sweep v=${((n * 7) % 40) / 10} i=${((n * 7) % 40) ** 2}\r\n`);
-  await legendIs(["i 1089"]);
+  await pane(0).getByRole("region", { name: "Chart 2" }).getByText("1089").waitFor();
+  await legendIs(["8bit 305130"]);
   await shot("plot-xy");
+  assert.deepEqual(problems, []);
+});
+
+test("charts of one port share their times, and come and go", async () => {
+  const chart = (n) => pane(0).getByRole("region", { name: `Chart ${n}`, exact: true });
+  const count = async () => pane(0).getByRole("region", { name: /^Chart \d$/ }).count();
+  const picker = page.getByRole("dialog");
+  const line = page.getByRole("textbox", { name: "Paste a log line" });
+  const add = async (name, text, value) => {
+    await name.click();
+    await line.fill(text);
+    await picker.getByRole("button", { name: value }).click();
+    await picker.getByRole("button", { name: /^Add/ }).click();
+  };
+  const time = (n) => chart(n).getByText(/^\d\d:\d\d:\d\d\.\d{3}$/);
+  let n = 0;
+  const talk = async (times) => {
+    for (let i = 0; i < times; i++, n++) {
+      await say(0, `temp:${24 + Math.sin(n / 5)}\r\nheap: free=${300_000 - n * 900} bytes\r\n`);
+      if (n % 2) await say(0, `motor: at speed=${(n % 20) * 70} rpm\r\n`);
+      await page.waitForTimeout(15);
+    }
+  };
+
+  // The tests share a browser, which remembers the charts of the last one.
+  await page.evaluate(() => localStorage.clear());
+  await open(0, 0);
+  await pane(0).getByRole("tab", { name: "Plotter" }).click();
+  await talk(10);
+  await chart(1).getByText("temp").waitFor();
+
+  // Values that are plotted by themselves stay when others are added.
+  await add(chart(1).getByRole("button", { name: "Add values" }), "heap: free=1 bytes", "free 1");
+  await chart(2).getByText("free").waitFor();
+  await chart(1).getByText("temp").waitFor();
+  await add(button(0, "New chart"), "motor: at speed=1 rpm", "speed 1");
+  await chart(3).getByText("speed").waitFor();
+  await talk(40);
+  await page.waitForTimeout(200);
+  await shot("charts");
+
+  const areas = async () => {
+    const boxes = [];
+    for (const i of [1, 2, 3]) boxes.push(await chart(i).locator(".u-over").boundingBox());
+    return boxes;
+  };
+  const [first, ...others] = await areas();
+  for (const box of others) {
+    assert.ok(Math.abs(box.x - first.x) < 1 && Math.abs(box.width - first.width) < 1, "the time axes are not aligned");
+  }
+
+  // Pointing at one chart shows the same time in each.
+  await page.mouse.move(first.x + first.width / 2, first.y + 20);
+  await time(3).waitFor();
+  const cursorsAgree = async () => {
+    const lines = await pane(0).locator(".u-cursor-x").evaluateAll((all) => all.map((e) => e.getBoundingClientRect().x));
+    assert.ok(Math.max(...lines) - Math.min(...lines) < 1.5, `the cursors differ: ${lines}`);
+  };
+  await cursorsAgree();
+  await shot("charts-point");
+
+  // Zooming in one chart zooms all, also when another one resets it.
+  await page.mouse.down();
+  await page.mouse.move(first.x + first.width / 2 + 150, first.y + 20, { steps: 4 });
+  await page.mouse.up();
+  await chart(3).getByRole("button", { name: "Reset zoom" }).waitFor();
+  assert.equal(await button(0, "Reset zoom").count(), 3);
+  await page.waitForTimeout(100);
+  await cursorsAgree();
+  await shot("charts-zoom");
+  await page.mouse.move(5, 300);
+  await until(async () => (await time(1).count()) + (await time(3).count()) === 0, "the time stayed");
+  await chart(3).getByRole("button", { name: "Reset zoom" }).click();
+  await until(async () => (await button(0, "Reset zoom").count()) === 0, "a chart stayed zoomed");
+
+  await page.reload();
+  await open(0, 0);
+  await pane(0).getByRole("tab", { name: "Plotter" }).click();
+  assert.equal(await count(), 3);
+  await talk(5);
+  await chart(3).getByText("speed").waitFor();
+
+  await chart(3).getByRole("button", { name: "Remove speed" }).click();
+  await until(async () => (await count()) === 2, "an empty chart stayed");
+  for (let i = 3; i <= 6; i++) {
+    await add(button(0, "New chart"), "heap: free=1 bytes", "free 1");
+    await until(async () => (await count()) === i, `no chart ${i}`);
+  }
+  await shot("charts-six");
+  await button(0, "New chart").click();
+  await line.fill("heap: free=1 bytes");
+  await picker.getByRole("button", { name: "free 1" }).click();
+  await picker.getByText("no room for another chart").waitFor();
+  assert.ok(await picker.getByRole("button", { name: "Add chart" }).isDisabled());
+  await page.keyboard.press("Escape");
+  while ((await count()) > 1) {
+    const before = await count();
+    await chart(1).getByRole("button", { name: "Remove chart" }).click();
+    await until(async () => (await count()) === before - 1, "the chart stayed");
+  }
+  assert.equal(await button(0, "Remove chart").count(), 0);
   assert.deepEqual(problems, []);
 });
 

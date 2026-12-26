@@ -36,7 +36,9 @@ before q32 init heap: 8bit=305132 bytes, 32bit=382128 bytes, exec=204620 bytes
 
 The chart then follows that message, or any line with the same labels. Values are drawn over time, or against another number of the same line as dots. A chart holds up to 8 values and the newest 5000 samples, and your choice is remembered for each kind of device. Drag across the chart to zoom in, double-click to zoom out, and click a name to hide its line.
 
-Until you add values, the plotter draws lines that contain only values, with or without an ESP-IDF log prefix:
+Press **New chart** for up to 6 charts of the same port, one above the other. Each has its own Y axis, so a temperature and a heap size both stay readable. Charts over time share their times: pointing at or zooming one does the same in the others. If one has fast data, all start where its newest 5000 samples do.
+
+A chart without added values draws lines that contain only values, with or without an ESP-IDF log prefix:
 
 ```text
 temp:21.5 humidity:40

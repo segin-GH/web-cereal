@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanLine, cleanPasted, findNumbers, isPlotValue, readValue, uniqueName } from "./plot-rules";
+import { cleanLine, cleanPasted, findNumbers, isPlotValue, readCharts, readValue, uniqueName } from "./plot-rules";
 
 const HEAP = "before q32 init heap: 8bit=305132 bytes, 32bit=382128 bytes, exec=204620 bytes";
 const found = (line: string) => findNumbers(line).map(({ name, text }) => [name, text]);
@@ -63,6 +63,17 @@ it("accepts only complete values from storage", () => {
   const good = { name: "a", pattern: "(1)", x: null };
   expect(isPlotValue(good)).toBe(true);
   expect([{ ...good, pattern: "(" }, { name: "a", pattern: "(1)" }, { ...good, x: {} }, null, 5].some(isPlotValue)).toBe(false);
+});
+
+it("reads charts from storage, also from the first version", () => {
+  const good = { name: "a", pattern: "(1)", x: null };
+  const read = (saved: unknown) => readCharts(saved).map((one) => one.values);
+  expect(read([[good], [], [good, good]])).toEqual([[good], [], [good, good]]);
+  expect(read([good])).toEqual([[good]]);
+  expect(read([[{ name: "broken" }], [good]])).toEqual([[good]]);
+  for (const nothing of [[], null, 5, [[{}]], ["x"]]) expect(read(nothing)).toEqual([[]]);
+  const [one, two] = readCharts([[], []]);
+  expect(one.id).not.toBe(two.id);
 });
 
 it("numbers repeated names", () => expect(uniqueName("a", ["a", "a 2"])).toBe("a 3"));

@@ -18,28 +18,32 @@ const PREVIEW_MS = 250;
 const TIME = -1;
 
 type Props = {
+  label: string;
   log: SerialLog;
+  /** The values that the chart has now. */
   chosen: PlotValue[];
-  onChoose: (values: PlotValue[]) => void;
+  /** Whether the picked values must go to a chart of their own. */
+  separate?: boolean;
+  /** Whether there is no room for another chart. */
+  full: boolean;
+  onChoose?: (values: PlotValue[]) => void;
+  onAppend: (values: PlotValue[]) => void;
 };
 
 /** Turns a pasted log line into lines on the chart. */
-export function ValuePicker({ log, chosen, onChoose }: Props) {
+export function ValuePicker({ label, onChoose, onAppend, ...props }: Props) {
   const [open, setOpen] = useState(false);
+  const close = (then?: (values: PlotValue[]) => void) => (values: PlotValue[]) => {
+    then?.(values);
+    setOpen(false);
+  };
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger render={<Button variant="outline" size="sm" />}>
-        <PlusIcon /> Add values
+        <PlusIcon /> {label}
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label="Add values" className="w-[30rem] max-w-[calc(100vw-1rem)] p-3">
-        <PickerForm
-          log={log}
-          chosen={chosen}
-          onChoose={(values) => {
-            onChoose(values);
-            setOpen(false);
-          }}
-        />
+      <PopoverContent align="end" aria-label={label} className="w-[30rem] max-w-[calc(100vw-1rem)] p-3">
+        <PickerForm {...props} onChoose={close(onChoose)} onAppend={close(onAppend)} />
       </PopoverContent>
     </Popover>
   );
@@ -65,7 +69,7 @@ function recentLines(log: SerialLog) {
   return [...found.values()];
 }
 
-function PickerForm({ log, chosen, onChoose }: Props) {
+function PickerForm({ log, chosen, separate, full, onChoose, onAppend }: Omit<Props, "label">) {
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<number[]>([]);
   const [names, setNames] = useState<Record<number, string>>({});
@@ -91,8 +95,11 @@ function PickerForm({ log, chosen, onChoose }: Props) {
   }, [numbers, picked, x, matchAnywhere]);
 
   // One chart has one x axis: the time, or a value.
-  const replaces = chosen.length > 0 && (chosen[0].x?.name ?? null) !== (values[0]?.x?.name ?? chosen[0].x?.name ?? null);
-  const kept = replaces ? [] : chosen;
+  const xName = values[0]?.x?.name ?? null;
+  const differs = chosen.length > 0 && values.length > 0 && (chosen[0].x?.name ?? null) !== xName;
+  const apart = separate || differs;
+  const kept = apart ? [] : chosen;
+  const noRoom = apart && full;
   const tooMany = kept.length + picked.length > MAX_SERIES;
 
   function change(next: string) {
@@ -109,13 +116,14 @@ function PickerForm({ log, chosen, onChoose }: Props) {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (values.length === 0 || tooMany) return;
+    if (values.length === 0 || tooMany || noRoom) return;
     const all = [...kept];
     values.forEach((value, i) => {
       const name = names[picked[i]]?.trim() || value.name;
       all.push({ ...value, name: uniqueName(name, all.map((one) => one.name)) });
     });
-    onChoose(all);
+    if (apart) onAppend(all);
+    else onChoose?.(all);
   }
 
   return (
@@ -230,12 +238,14 @@ function PickerForm({ log, chosen, onChoose }: Props) {
             <div className="min-w-0 text-[13px] text-muted-foreground">
               {tooMany ? (
                 <p role="alert" className="text-destructive">A chart holds up to {MAX_SERIES} values.</p>
+              ) : noRoom ? (
+                <p role="alert" className="text-destructive">There is no room for another chart. Remove one first.</p>
               ) : (
                 <Preview log={log} values={values} />
               )}
-              {replaces && <p>The x axis differs, so this replaces the current values.</p>}
+              {differs && !noRoom && <p>The x axis differs, so this gets its own chart.</p>}
             </div>
-            <Button type="submit" size="sm" disabled={tooMany}>{replaces ? "Replace" : "Add"}</Button>
+            <Button type="submit" size="sm" disabled={tooMany || noRoom}>{apart ? "Add chart" : "Add"}</Button>
           </div>
         </>
       )}

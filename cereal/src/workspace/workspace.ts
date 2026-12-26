@@ -125,12 +125,12 @@ export class Workspace {
       this.show(paneId, existing, view);
       if (existing.state.get().status === "closed") await existing.connect();
     } else if (pane.session) {
-      pane.session.plot.set({ values: loadPlot(port) });
+      pane.session.plot.set({ charts: loadPlot(port) });
       await pane.session.use(port, loadOptions(port));
       await this.#refreshPorts();
     } else {
       const session = new SerialSession(port, loadOptions(port));
-      session.plot.set({ values: loadPlot(port) });
+      session.plot.set({ charts: loadPlot(port) });
       this.#watch(session);
       this.state.set({
         sessions: [...sessions, session],

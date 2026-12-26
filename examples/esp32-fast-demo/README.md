@@ -20,7 +20,7 @@ Set the baud rate in Cereal to **921600**, not the usual 115200. At any other ra
 | Lines per second | Line | Try |
 |---|---|---|
 | 500 | `wave:0.482 noisy:0.731 smooth:0.455` | Nothing to choose, it is plotted by itself |
-| 100 | `motor: control target=1500 rpm, speed=1320 rpm` | Click both numbers |
+| 100 | `motor: control target=1500 rpm, speed=1320 rpm` | **New chart**, then click both numbers |
 | 100 | `beam: point x=0.588 mm, y=0.951 mm` | Click `y`, and set **X axis** to `x` |
 | 50 | `timing: last pass took=276 us` | Click the number |
 
@@ -28,6 +28,8 @@ Set the baud rate in Cereal to **921600**, not the usual 115200. At any other ra
 - **Motor:** the target changes every 2 seconds. The speed overshoots, swings and settles. This is the picture you need to tune a real motor controller.
 - **Beam:** the dots draw a figure of crossing loops, as on an oscilloscope in X and Y mode.
 - **Timing:** nearly flat, at about 270 us on an ESP32. Most of that goes into printing one `wave` line. Add work to `print_wave` in `main.c` and flash again to see it rise.
+
+Use **New chart** for each of these, to see them together. The charts then all show the 10 seconds of the wave. Remove the wave chart to see more of the motor.
 
 Press **Pause** to study a moment, then drag across the chart to zoom in.
 
