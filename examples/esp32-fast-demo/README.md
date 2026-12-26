@@ -27,7 +27,7 @@ Set the baud rate in Cereal to **921600**, not the usual 115200. At any other ra
 - **Wave:** hide `noisy` by clicking its name. `smooth` follows `wave` a little late, which is the price of filtering out noise.
 - **Motor:** the target changes every 2 seconds. The speed overshoots, swings and settles. This is the picture you need to tune a real motor controller.
 - **Beam:** the dots draw a figure of crossing loops, as on an oscilloscope in X and Y mode.
-- **Timing:** most of this time goes into printing. Passes that print two lines take longer than passes that print one.
+- **Timing:** nearly flat, at about 270 us on an ESP32. Most of that goes into printing one `wave` line. Add work to `print_wave` in `main.c` and flash again to see it rise.
 
 Press **Pause** to study a moment, then drag across the chart to zoom in.
 
