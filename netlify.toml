@@ -1,0 +1,9 @@
+# These settings override the ones in the Netlify site settings.
+[build]
+  base = "cereal"
+  command = "npm run build"
+  # Relative to base.
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "24"
